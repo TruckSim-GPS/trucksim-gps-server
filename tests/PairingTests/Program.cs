@@ -63,6 +63,8 @@ namespace PairingTests
             Run("sdk job json", SdkJobJson);
             Run("job event times", JobEventTimes);
             Run("bus job plugin contract", BusJobPluginContract);
+            Run("event block", EventBlock);
+            Run("event block plugin contract", EventBlockPluginContract);
 
             Console.WriteLine(_failures == 0 ? "ALL PASSED" : $"FAILED ({_failures})");
             return _failures == 0 ? 0 : 1;

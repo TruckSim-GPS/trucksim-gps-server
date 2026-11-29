@@ -22,6 +22,25 @@ namespace Funbit.Ets.Telemetry.Server.Data
         public LogV1 Log { get; set; }
         public JObject Modules { get; set; }
         public Dictionary<string, FileLinesV1> Files { get; set; }
+        public EventsV1 Events { get; set; }
+    }
+
+    public class EventsV1
+    {
+        public long Session { get; set; }
+        public long Now { get; set; }
+        public List<EventEntryV1> Entries { get; set; }
+    }
+
+    public class EventEntryV1
+    {
+        public uint Seq { get; set; }
+        public string Kind { get; set; }
+        public long Utc { get; set; }
+        public uint GameTime { get; set; }
+        public double X { get; set; }
+        public double Z { get; set; }
+        public JObject Attributes { get; set; }
     }
 
     public class SaveV1

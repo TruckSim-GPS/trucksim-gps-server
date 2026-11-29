@@ -183,7 +183,8 @@ namespace Funbit.Ets.Telemetry.Server.Data
                     Config = request?.Config != null ? ConfigFor(request, profileDir) : null,
                     Log = request?.Log != null ? GameLogFilter.LinesFor(request) : null,
                     Modules = request?.Modules != null ? GameModules.For(request) : null,
-                    Files = request?.Files != null ? FileLines.LinesFor(request) : null
+                    Files = request?.Files != null ? FileLines.LinesFor(request) : null,
+                    Events = live && request?.EventsSession != null ? EventLogReader.Instance.Read(request.EventsSession.Value, request.EventsSeq) : null
                 };
             }
         }

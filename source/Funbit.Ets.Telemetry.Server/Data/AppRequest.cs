@@ -20,6 +20,7 @@ namespace Funbit.Ets.Telemetry.Server.Data
         public const string ProfileKeysHeader = "X-TSGPS-Profile-Keys";
         public const string FilesHeader = "X-TSGPS-Files";
         public const string FilesSeenHeader = "X-TSGPS-Files-Seen";
+        public const string EventsSeenHeader = "X-TSGPS-Events-Seen";
 
         const int MaxConfigKeys = 32;
         const int MaxLogPatterns = 8;
@@ -43,6 +44,8 @@ namespace Funbit.Ets.Telemetry.Server.Data
         public string ProfileType { get; set; }
         public string ProfileId { get; set; }
         public List<FileAsk> Files { get; set; }
+        public long? EventsSession { get; set; }
+        public uint EventsSeq { get; set; }
 
         public static AppRequest From(string deviceId, Func<string, string> header)
         {
@@ -97,6 +100,13 @@ namespace Funbit.Ets.Telemetry.Server.Data
                         file.Next = next;
                     }
                 }
+            }
+            var events = (header(EventsSeenHeader) ?? "").Split(':');
+            if (events.Length == 2 && long.TryParse(events[0], NumberStyles.None, CultureInfo.InvariantCulture, out long eventsSession)
+                && uint.TryParse(events[1], NumberStyles.None, CultureInfo.InvariantCulture, out uint eventsSeq))
+            {
+                request.EventsSession = eventsSession;
+                request.EventsSeq = eventsSeq;
             }
             return request;
         }

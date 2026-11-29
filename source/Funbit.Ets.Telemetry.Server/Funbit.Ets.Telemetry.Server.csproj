@@ -142,6 +142,7 @@
     <Compile Include="Data\SaveReader.cs" />
     <Compile Include="Data\SaveWatcher.cs" />
     <Compile Include="Data\BusJobBlockReader.cs" />
+    <Compile Include="Data\EventLogReader.cs" />
     <!-- Vendored SIIDecryptSharp (see SiiDecrypt\LICENSE) -->
     <Compile Include="SiiDecrypt\BSII_Decoder.cs" />
     <Compile Include="SiiDecrypt\BSII_Layout.cs" />
