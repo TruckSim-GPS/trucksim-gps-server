@@ -125,11 +125,8 @@ namespace Funbit.Ets.Telemetry.Server.Services
                 if (device == null)
                     return;
                 _settings.LinkedDevices.Remove(device);
-                if (device.DeviceKey != null)
-                {
-                    _settings.RemovedDevices.RemoveAll(r => r.DeviceId == deviceId);
-                    _settings.RemovedDevices.Add(new RemovedDevice { DeviceId = deviceId, Until = DateTime.UtcNow + RemovedFor });
-                }
+                _settings.RemovedDevices.RemoveAll(r => r.DeviceId == deviceId);
+                _settings.RemovedDevices.Add(new RemovedDevice { DeviceId = deviceId, Until = DateTime.UtcNow + RemovedFor });
                 _settings.Save();
             }
             Revoked?.Invoke(deviceId);

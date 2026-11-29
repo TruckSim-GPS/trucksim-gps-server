@@ -373,6 +373,8 @@ namespace Funbit.Ets.Telemetry.Server
             string deviceId = HeaderValue(request.Headers, DeviceHeader);
             if (!Crypto.IsHexId(deviceId, 32))
                 deviceId = null;
+            if (deviceId == null && path != "/" && !path.StartsWith("/api/pair/", StringComparison.Ordinal))
+                return JsonResponse(new { error = "device_required" }, 403, "Forbidden");
             if (deviceId != null && HeaderValue(request.Headers, PairHeader) == PairNew)
                 _devices.ClearRemoved(deviceId);
             bool removed = deviceId != null && _devices.IsRemoved(deviceId);

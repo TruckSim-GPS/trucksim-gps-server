@@ -544,16 +544,22 @@ namespace PairingTests
                 using (var http = new HttpClient { BaseAddress = new Uri($"http://127.0.0.1:{port}/") })
                 {
                     server.Start();
-                    var tmp = await http.GetAsync("/api/truckersmp/players");
+                    string deviceId = Crypto.RandomHexId();
+                    var anonymous = await http.GetAsync("/api/ets2/telemetry");
+                    Check(anonymous.StatusCode == HttpStatusCode.Forbidden && (string)JObject.Parse(await anonymous.Content.ReadAsStringAsync())["error"] == "device_required"
+                          && devices.Sorted().Count == 0, "a request without a device id -> 403 device_required, and nothing listed");
+                    Check((await http.GetAsync("/api/game/state?game=ets2")).StatusCode == HttpStatusCode.Forbidden
+                          && (await http.GetAsync("/api/truckersmp/players")).StatusCode == HttpStatusCode.Forbidden, "the same for every data route");
+                    Check((await http.GetAsync("/")).StatusCode == HttpStatusCode.OK, "the reachability page needs no device id");
+                    var tmp = await http.SendAsync(WithDevice(HttpMethod.Get, "/api/truckersmp/players", deviceId));
                     var tmpBody = await tmp.Content.ReadAsByteArrayAsync();
                     Check(tmp.IsSuccessStatusCode && tmp.Content.Headers.ContentType.MediaType == "application/octet-stream" && tmpBody.Length >= 64, "GET /api/truckersmp/players -> the raw block, binary");
                     var hello = JObject.Parse(await http.GetStringAsync("/api/pair/hello"));
                     Check((string)hello["pcId"] == settings.PcId && (string)hello["name"] == Environment.MachineName && (int)hello["serverVersion"] == 7 && !(bool)hello["standby"] && (bool)hello["standbyRenew"], "GET /api/pair/hello -> {pcId, name, serverVersion: 7, standby: false, standbyRenew: true}");
 
-                    var telemetry = JObject.Parse(await http.GetStringAsync("/api/ets2/telemetry"));
-                    Check((int)telemetry["serverVersion"] == 7, "telemetry serverVersion is 7");
+                    var telemetry = JObject.Parse(await (await http.SendAsync(WithDevice(HttpMethod.Get, "/api/ets2/telemetry", deviceId))).Content.ReadAsStringAsync());
+                    Check((int)telemetry["serverVersion"] == 7 && devices.Get(deviceId)?.DeviceKey == null, "telemetry serverVersion is 7; the device is listed before it links");
 
-                    string deviceId = Crypto.RandomHexId();
                     var missing = await http.PostAsync("/api/pair/complete", Json(new { deviceId, deviceName = "Pixel 8", proof = "AA", nonce = "AA" }));
                     Check(missing.StatusCode == HttpStatusCode.NotFound, "complete without a live session -> 404");
 
@@ -627,7 +633,7 @@ namespace PairingTests
                     settings.StandbyToken = null;
 
                     var plain = await http.GetAsync("/api/ets2/telemetry");
-                    Check(plain.StatusCode == HttpStatusCode.OK && !plain.Headers.Contains("X-TSGPS-Pair") && devices.Sorted().Count == 2, "request without device headers is untouched");
+                    Check(plain.StatusCode == HttpStatusCode.Forbidden && !plain.Headers.Contains("X-TSGPS-Pair") && devices.Sorted().Count == 2, "a request without a device id is refused and lists nothing");
 
                     var invalid = await http.PostAsync("/api/pair/complete-lan", Json(new { deviceId = "nope" }));
                     Check(invalid.StatusCode == HttpStatusCode.BadRequest, "malformed deviceId -> 400");
@@ -708,7 +714,12 @@ namespace PairingTests
             await http.SendAsync(WithDevice(HttpMethod.Get, "/api/ets2/telemetry", keyless));
             devices.Remove(keyless);
             var keylessAgain = await http.SendAsync(WithDevice(HttpMethod.Get, "/api/ets2/telemetry", keyless));
-            Check(!devices.IsRemoved(keyless) && keylessAgain.StatusCode == HttpStatusCode.OK && keylessAgain.Headers.Contains("X-TSGPS-Pair"), "removing a keyless manual row just deletes it");
+            Check(devices.IsRemoved(keyless) && keylessAgain.StatusCode == HttpStatusCode.Forbidden && devices.Get(keyless) == null,
+                "removing a device that never linked blocks it too, and it stays off the list");
+            var retyped = WithDevice(HttpMethod.Get, "/api/ets2/telemetry", keyless);
+            retyped.Headers.Add("X-TSGPS-Pair", "new");
+            var keylessBack = await http.SendAsync(retyped);
+            Check(!devices.IsRemoved(keyless) && keylessBack.StatusCode == HttpStatusCode.OK && devices.Get(keyless) != null, "typing the IP again lets it back in");
 
             devices.Link(deviceId, "Pixel 8", ConnectionMethod.Direct);
             devices.Remove(deviceId);
@@ -1007,7 +1018,7 @@ namespace PairingTests
                     Check((int)missing.StatusCode == 409 && missingIds.SequenceEqual(new[] { a, b, then }.OrderBy(x => x)), "play without the clips -> 409 with every missing id");
 
                     var anonymousClips = await http.PostAsync("/api/voice/clips", Json(new { clips = new[] { new { id = a, blob = "AA" } } }));
-                    Check(anonymousClips.StatusCode == HttpStatusCode.Unauthorized, "clips without a device key -> 401");
+                    Check(anonymousClips.StatusCode == HttpStatusCode.Forbidden, "clips without a device id -> 403");
                     var clips = new[] { a, b, then }.Select(id => new { id, blob = Crypto.Base64Url(VoiceClip.Seal(cacheKey, PcmClip(id, id == b ? 30000 : 441))) }).ToArray();
                     var upload = await http.SendAsync(VoicePost("clips", deviceId, new { clips }));
                     var uploadBody = JObject.Parse(await upload.Content.ReadAsStringAsync());
@@ -1064,7 +1075,7 @@ namespace PairingTests
                     devices.Remove(deviceId);
                     Check(!Directory.Exists(Path.Combine(voiceDir, deviceId)), "removing the device deletes its voice cache");
 
-                    var get = await http.GetAsync("/api/voice/hello");
+                    var get = await http.SendAsync(WithDevice(HttpMethod.Get, "/api/voice/hello", Crypto.RandomHexId()));
                     Check(get.StatusCode == HttpStatusCode.MethodNotAllowed, "GET on a voice route -> 405");
                 }
             }
