@@ -16,6 +16,7 @@ namespace SCSSdkClient {
             {0, 40, 500, 700, 1500, 1640, 2000, 2200, 2300, 4000, 4200, 4300, 4400, 6000};
 
         private const int Zone15Offset = 22000;
+        private const int Zone16Offset = 30056;
         private const int GenericAttributeSize = 136;
 
         private byte[] _data;
@@ -448,6 +449,21 @@ namespace SCSSdkClient {
 
 
             #endregion 15TH ZONE
+
+            #region 16TH ZONE
+
+            _offset = Zone16Offset;
+            var bus = retData.BusJobEventValues;
+            bus.CompletedRevenue = GetLong();
+            bus.CancelledPenalty = GetLong();
+            bus.CompletedEarnedXp = GetInt();
+            bus.CompletedPassengerSatisfaction = GetFloat();
+            bus.CompletedDistanceKm = GetFloat();
+            bus.CompletedDeliveryTime = GetUint();
+            bus.Completed = GetBool();
+            bus.Cancelled = GetBool();
+
+            #endregion 16TH ZONE
 
             currentlyActive = false;
 

@@ -26,9 +26,6 @@ namespace Funbit.Ets.Telemetry.Server.Data
         readonly object _lock = new object();
         SCSTelemetry _sample;
         DateTime _sampledAt = DateTime.MinValue;
-        bool _lastTruckDelivered;
-        bool _lastCarDelivered;
-        bool _carDeliveredLatest;
 
         static readonly Lazy<ScsTelemetryDataReader> _instance = new Lazy<ScsTelemetryDataReader>(() => new ScsTelemetryDataReader());
         public static ScsTelemetryDataReader Instance => _instance.Value;
@@ -81,6 +78,8 @@ namespace Funbit.Ets.Telemetry.Server.Data
             lock (_lock)
             {
                 var scs = Sample(TimeSpan.Zero);
+                bool live = scs?.SdkActive == true;
+                var busJob = live ? MapBusJob(scs) : null;
 
                 var game = new GameV1
                 {
@@ -93,6 +92,7 @@ namespace Funbit.Ets.Telemetry.Server.Data
                     TelemetryPluginVersion = scs?.DllVersion.ToString(),
                     TimeScale = scs?.CommonValues?.Scale ?? 0f,
                     NextRestStopTime = scs?.CommonValues?.NextRestStopTime?.Date ?? DateTime.MinValue,
+                    MandatoryBreakTime = live ? scs.MandatoryBreakTime?.Date : null,
                     MultiplayerTimeOffset = scs?.MultiplayerTimeOffset ?? 0
                 };
 
@@ -100,25 +100,9 @@ namespace Funbit.Ets.Telemetry.Server.Data
                 var trailers = MapTrailers(scs);
                 var job = MapJob(scs);
                 var nav = MapNavigation(scs);
-                // Gameplay event flags are XOR toggles that persist in shared memory across
-                // game sessions; until the plugin re-initializes (SdkActive) the memory is
-                // stale previous-session data, and serving it fires phantom job-delivered
-                // popups on clients. Only expose gameplay once the SDK is live.
+                // Event flags are toggles that stay in shared memory from the last game session until the SDK is live.
                 var gameplay = MapGameplay(scs?.SdkActive == true ? scs : null);
 
-                // Workaround for the TruckSim GPS mobile app versions released so far (1.3.x and
-                // older): they only treat a job as valid, and route to its destination, when the
-                // telemetry reports an attached trailer. ATS Road Trip car jobs have no trailer, so a
-                // car job is reported as a regular job plus a fake attached trailer (Id "car_job") at
-                // the vehicle's position. Remove once the mobile app supports car jobs natively.
-                if (scs?.SdkActive == true && scs.CarJobValues.OnJob && !scs.SpecialEventsValues.OnJob)
-                {
-                    job = MapCarJob(scs.CarJobValues);
-                    trailers = WithCarJobTrailer(trailers, truck.Placement);
-                    gameplay.OnJob = true;
-                }
-                if (scs?.SdkActive == true)
-                    MergeCarJobDelivery(scs, gameplay);
                 var published = GpsTargetWatcher.Published;
                 var gps = scs?.SdkActive == true && published?.OnJob == OnJob(scs)
                     ? published
@@ -131,6 +115,8 @@ namespace Funbit.Ets.Telemetry.Server.Data
                     Truck = truck,
                     Trailers = trailers,
                     Job = job,
+                    CarJob = live ? MapCarJob(scs.CarJobValues) : null,
+                    BusJob = busJob,
                     Navigation = nav,
                     Gameplay = gameplay,
                     GpsRoute = gps?.Route,
@@ -176,6 +162,12 @@ namespace Funbit.Ets.Telemetry.Server.Data
                 FuelCapacity = caps?.Fuel ?? 0f,
                 FuelAverageConsumption = dash?.FuelValue?.AverageConsumption ?? 0f,
                 FuelRange = dash?.FuelValue?.Range ?? 0f,
+
+                WearEngine = curr?.DamageValues?.Engine ?? 0f,
+                WearTransmission = curr?.DamageValues?.Transmission ?? 0f,
+                WearCabin = curr?.DamageValues?.Cabin ?? 0f,
+                WearChassis = curr?.DamageValues?.Chassis ?? 0f,
+                WearWheels = curr?.DamageValues?.WheelsAvg ?? 0f,
 
                 // input values
                 UserSteer = ctrl?.InputValues?.Steering ?? 0f,
@@ -328,74 +320,59 @@ namespace Funbit.Ets.Telemetry.Server.Data
                 Cargo = j.CargoValues?.Name,
                 CargoMass = j.CargoValues?.Mass ?? 0f,
                 UnitCount = (int)(j.CargoValues?.UnitCount ?? 0u),
-                JobMarket = j.Market.ToString()
+                JobMarket = j.Market.ToString(),
+                CargoLoaded = j.CargoLoaded
             };
         }
 
-        // Part of the same workaround: the mobile app detects a delivery when jobDelivered flips, so it
-        // carries the truck and the car job toggles combined (XOR), and the details come from
-        // whichever of the two flipped last. Car job cancellations are not reported.
-        void MergeCarJobDelivery(SCSTelemetry scs, GameplayV1 gameplay)
-        {
-            var car = scs.CarJobValues;
-            var truckDelivered = scs.SpecialEventsValues.JobDelivered;
-            if (car.Delivered != _lastCarDelivered) _carDeliveredLatest = true;
-            if (truckDelivered != _lastTruckDelivered) _carDeliveredLatest = false;
-            _lastCarDelivered = car.Delivered;
-            _lastTruckDelivered = truckDelivered;
+        static DateTime? GameDate(SCSTelemetry.Time time) => time?.Value > 0 ? time.Date : (DateTime?)null;
 
-            gameplay.JobDelivered = truckDelivered ^ car.Delivered;
-            if (!_carDeliveredLatest) return;
-            var arrival = car.DeliveredArrivalTime.Value;
-            var start = car.StartingTime.Value;
-            gameplay.JobDeliveredDetails = new JobDeliveredV1
-            {
-                Revenue = car.DeliveredRevenue,
-                EarnedXp = car.DeliveredEarnedXp,
-                CargoDamage = car.DeliveredCargoDamage,
-                DistanceKm = car.DeliveredDistanceKm,
-                DeliveryTime = start > 0 && arrival >= start ? arrival - start : 0
-            };
+        static BusJobV1 MapBusJob(SCSTelemetry scs)
+        {
+            var channels = scs.Sdk115ChannelValues;
+            float? satisfaction = channels.BusJobAverageSatisfactionRegistered && channels.BusJobAverageSatisfactionHasValue
+                ? channels.BusJobAverageSatisfaction
+                : (float?)null;
+            return BusJobBlockReader.ToBusJob(BusJobBlockReader.Instance.Read() ?? scs.BusJobConfig, satisfaction);
         }
 
-        static JobV1 MapCarJob(SCSTelemetry.CarJob c)
+        static CarJobV1 MapCarJob(SCSTelemetry.CarJob c)
         {
-            return new JobV1
+            return new CarJobV1
             {
-                Income = (int)c.Income,
-                DeadlineTime = c.DeliveryTime.Date,
-                RemainingTime = c.RemainingDeliveryTime.Date,
-                PlannedDistanceKm = (int)c.PlannedDistanceKm,
-                SourceCityId = c.CitySourceId,
-                SourceCity = c.CitySource,
-                SourceCompanyId = c.CompanySourceId,
-                SourceCompany = c.CompanySource,
-                DestinationCityId = c.CityDestinationId,
-                DestinationCity = c.CityDestination,
-                DestinationCompanyId = c.CompanyDestinationId,
-                DestinationCompany = c.CompanyDestination,
+                OnJob = c.OnJob,
+                Finished = c.Finished,
+                Cancelled = c.Cancelled,
+                Delivered = c.Delivered,
                 CargoId = c.CargoId,
                 Cargo = c.Cargo,
-                UnitCount = (int)c.UnitCount,
-                JobMarket = c.Market
+                UnitCount = c.UnitCount,
+                CityDestinationId = c.CityDestinationId,
+                CityDestination = c.CityDestination,
+                CompanyDestinationId = c.CompanyDestinationId,
+                CompanyDestination = c.CompanyDestination,
+                CitySourceId = c.CitySourceId,
+                CitySource = c.CitySource,
+                CompanySourceId = c.CompanySourceId,
+                CompanySource = c.CompanySource,
+                Income = c.Income,
+                DeliveryTime = c.DeliveryTime.Date,
+                RemainingDeliveryTime = c.RemainingDeliveryTime.Date,
+                PlannedDistanceKm = c.PlannedDistanceKm,
+                Market = c.Market,
+                CustomerPrioTime = c.CustomerPrioTime,
+                CustomerPrioCargoHandling = c.CustomerPrioCargoHandling,
+                CustomerPrioVehicleAppearance = c.CustomerPrioVehicleAppearance,
+                StartingTime = GameDate(c.StartingTime),
+                FinishedTime = GameDate(c.FinishedTime),
+                DeliveredRevenue = c.DeliveredRevenue,
+                DeliveredEarnedXp = c.DeliveredEarnedXp,
+                DeliveredCargoDamage = c.DeliveredCargoDamage,
+                DeliveredVehicleDamage = c.DeliveredVehicleDamage,
+                DeliveredDistanceKm = c.DeliveredDistanceKm,
+                DeliveredArrivalTime = GameDate(c.DeliveredArrivalTime),
+                CancelledPenalty = c.CancelledPenalty
             };
-        }
-
-        static List<TrailerV1> WithCarJobTrailer(List<TrailerV1> trailers, PlacementV1 placement)
-        {
-            var carJobTrailer = new TrailerV1
-            {
-                Attached = true,
-                Id = "car_job",
-                Name = "",
-                BrandId = "",
-                Brand = "",
-                LicensePlate = "",
-                LicensePlateCountryId = "",
-                LicensePlateCountry = "",
-                Placement = placement
-            };
-            return new[] { carJobTrailer }.Concat(trailers.Skip(1)).ToList();
         }
 
         static NavigationV1 MapNavigation(SCSTelemetry scs)
@@ -416,6 +393,7 @@ namespace Funbit.Ets.Telemetry.Server.Data
         {
             var se = scs?.SpecialEventsValues;
             var gp = scs?.GamePlay;
+            var bus = scs?.BusJobEventValues;
 
             return new GameplayV1
             {
@@ -439,10 +417,14 @@ namespace Funbit.Ets.Telemetry.Server.Data
                     DeliveryTime = gp?.JobDelivered?.DeliveryTime?.Value ?? 0,
                     AutoParked = gp?.JobDelivered?.AutoParked ?? false,
                     AutoLoaded = gp?.JobDelivered?.AutoLoaded ?? false,
+                    StartedTime = GameDate(gp?.JobDelivered?.Started),
+                    FinishedTime = GameDate(gp?.JobDelivered?.Finished),
                 },
                 JobCancelledDetails = new JobCancelledV1
                 {
                     Penalty = gp?.JobCancelled?.Penalty ?? 0,
+                    StartedTime = GameDate(gp?.JobCancelled?.Started),
+                    FinishedTime = GameDate(gp?.JobCancelled?.Finished),
                 },
                 FinedDetails = new FinedV1
                 {
@@ -468,6 +450,20 @@ namespace Funbit.Ets.Telemetry.Server.Data
                 RefuelDetails = new RefuelV1
                 {
                     Amount = gp?.RefuelEvent?.Amount ?? 0f,
+                },
+                BusJobCompleted = bus?.Completed ?? false,
+                BusJobCompletedDetails = new BusJobCompletedV1
+                {
+                    Revenue = bus?.CompletedRevenue ?? 0,
+                    EarnedXp = bus?.CompletedEarnedXp ?? 0,
+                    Satisfaction = bus?.CompletedPassengerSatisfaction ?? 0f,
+                    DistanceKm = bus?.CompletedDistanceKm ?? 0f,
+                    DeliveryTime = bus?.CompletedDeliveryTime ?? 0,
+                },
+                BusJobCancelled = bus?.Cancelled ?? false,
+                BusJobCancelledDetails = new JobCancelledV1
+                {
+                    Penalty = bus?.CancelledPenalty ?? 0,
                 }
             };
         }

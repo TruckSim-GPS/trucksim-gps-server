@@ -11,6 +11,8 @@ namespace Funbit.Ets.Telemetry.Server.Data
         public TruckV1 Truck { get; set; }
         public List<TrailerV1> Trailers { get; set; }
         public JobV1 Job { get; set; }
+        public CarJobV1 CarJob { get; set; }
+        public BusJobV1 BusJob { get; set; }
         public NavigationV1 Navigation { get; set; }
         public GameplayV1 Gameplay { get; set; }
         public GpsRouteV1 GpsRoute { get; set; }
@@ -39,6 +41,7 @@ namespace Funbit.Ets.Telemetry.Server.Data
         public string TelemetryPluginVersion { get; set; }
         public float TimeScale { get; set; }
         public DateTime NextRestStopTime { get; set; }
+        public DateTime? MandatoryBreakTime { get; set; }
         public long MultiplayerTimeOffset { get; set; }
     }
 
@@ -67,6 +70,12 @@ namespace Funbit.Ets.Telemetry.Server.Data
         public float FuelCapacity { get; set; }
         public float FuelAverageConsumption { get; set; }
         public float FuelRange { get; set; }
+
+        public float WearEngine { get; set; }
+        public float WearTransmission { get; set; }
+        public float WearCabin { get; set; }
+        public float WearChassis { get; set; }
+        public float WearWheels { get; set; }
 
         // Input values
         public float UserSteer { get; set; }
@@ -166,6 +175,58 @@ namespace Funbit.Ets.Telemetry.Server.Data
         public float CargoMass { get; set; }
         public int UnitCount { get; set; }
         public string JobMarket { get; set; }
+        public bool? CargoLoaded { get; set; }
+    }
+
+    public class CarJobV1
+    {
+        public bool OnJob { get; set; }
+        public bool Finished { get; set; }
+        public bool Cancelled { get; set; }
+        public bool Delivered { get; set; }
+        public string CargoId { get; set; }
+        public string Cargo { get; set; }
+        public uint UnitCount { get; set; }
+        public string CityDestinationId { get; set; }
+        public string CityDestination { get; set; }
+        public string CompanyDestinationId { get; set; }
+        public string CompanyDestination { get; set; }
+        public string CitySourceId { get; set; }
+        public string CitySource { get; set; }
+        public string CompanySourceId { get; set; }
+        public string CompanySource { get; set; }
+        public ulong Income { get; set; }
+        public DateTime DeliveryTime { get; set; }
+        public DateTime RemainingDeliveryTime { get; set; }
+        public uint PlannedDistanceKm { get; set; }
+        public string Market { get; set; }
+        public bool CustomerPrioTime { get; set; }
+        public bool CustomerPrioCargoHandling { get; set; }
+        public bool CustomerPrioVehicleAppearance { get; set; }
+        public DateTime? StartingTime { get; set; }
+        public DateTime? FinishedTime { get; set; }
+        public long DeliveredRevenue { get; set; }
+        public int DeliveredEarnedXp { get; set; }
+        public float DeliveredCargoDamage { get; set; }
+        public float DeliveredVehicleDamage { get; set; }
+        public float DeliveredDistanceKm { get; set; }
+        public DateTime? DeliveredArrivalTime { get; set; }
+        public long CancelledPenalty { get; set; }
+    }
+
+    public class BusJobV1
+    {
+        public string Id { get; set; }
+        public uint Count { get; set; }
+        public float? AverageSatisfaction { get; set; }
+        public List<BusJobAttributeV1> Attributes { get; set; }
+    }
+
+    public class BusJobAttributeV1
+    {
+        public uint Index { get; set; }
+        public string Name { get; set; }
+        public string Value { get; set; }
     }
 
     public class GpsRouteV1
@@ -220,6 +281,10 @@ namespace Funbit.Ets.Telemetry.Server.Data
         public TransportV1 FerryDetails { get; set; }
         public TransportV1 TrainDetails { get; set; }
         public RefuelV1 RefuelDetails { get; set; }
+        public bool BusJobCompleted { get; set; }
+        public BusJobCompletedV1 BusJobCompletedDetails { get; set; }
+        public bool BusJobCancelled { get; set; }
+        public JobCancelledV1 BusJobCancelledDetails { get; set; }
     }
 
     public class JobDeliveredV1
@@ -231,11 +296,24 @@ namespace Funbit.Ets.Telemetry.Server.Data
         public uint DeliveryTime { get; set; }
         public bool AutoParked { get; set; }
         public bool AutoLoaded { get; set; }
+        public DateTime? StartedTime { get; set; }
+        public DateTime? FinishedTime { get; set; }
+    }
+
+    public class BusJobCompletedV1
+    {
+        public long Revenue { get; set; }
+        public int EarnedXp { get; set; }
+        public float Satisfaction { get; set; }
+        public float DistanceKm { get; set; }
+        public uint DeliveryTime { get; set; }
     }
 
     public class JobCancelledV1
     {
         public long Penalty { get; set; }
+        public DateTime? StartedTime { get; set; }
+        public DateTime? FinishedTime { get; set; }
     }
 
     public class FinedV1

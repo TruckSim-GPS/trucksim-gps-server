@@ -7,6 +7,16 @@ namespace SCSSdkClient.Object {
         public GenericBlock BusJobConfig { get; internal set; } = new GenericBlock();
         public GenericBlock OtherConfig { get; internal set; } = new GenericBlock();
         public GenericBlock OtherGameplayEvent { get; internal set; } = new GenericBlock();
+        public BusJobEvents BusJobEventValues { get; internal set; } = new BusJobEvents();
+
+        /// <summary>
+        ///     Game time of the next mandatory break, built like CommonValues.NextRestStopTime; null when the
+        ///     game does not register the channel or gives it no value.
+        /// </summary>
+        public Time MandatoryBreakTime =>
+            Sdk115ChannelValues.MandatoryBreakRegistered && Sdk115ChannelValues.MandatoryBreakHasValue
+                ? new Time((uint)((int)CommonValues.GameTime.Value + Sdk115ChannelValues.MandatoryBreak))
+                : null;
 
         public class CarJob {
             public bool OnJob { get; internal set; }
@@ -45,6 +55,20 @@ namespace SCSSdkClient.Object {
             public long CancelledPenalty { get; internal set; }
         }
 
+        /// <summary>
+        ///     bus_job.completed / bus_job.cancelled (plugin revision 16+): XOR toggles and the latest details.
+        /// </summary>
+        public class BusJobEvents {
+            public bool Completed { get; internal set; }
+            public bool Cancelled { get; internal set; }
+            public long CompletedRevenue { get; internal set; }
+            public int CompletedEarnedXp { get; internal set; }
+            public float CompletedPassengerSatisfaction { get; internal set; }
+            public float CompletedDistanceKm { get; internal set; }
+            public uint CompletedDeliveryTime { get; internal set; }
+            public long CancelledPenalty { get; internal set; }
+        }
+
         public class Sdk115Channels {
             public int MandatoryBreak { get; internal set; }
             public bool MandatoryBreakRegistered { get; internal set; }
@@ -69,7 +93,6 @@ namespace SCSSdkClient.Object {
 
             /// <summary>
             ///     Attributes the game sent; more than Attributes.Count when the block ran out of slots
-            ///     (32 for bus_job, 8 for other configurations, 12 for events)
             /// </summary>
             public uint Count { get; internal set; }
 

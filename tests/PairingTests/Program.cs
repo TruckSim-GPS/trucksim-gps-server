@@ -52,6 +52,12 @@ namespace PairingTests
             Run("steam persona", SteamPersonaPick);
             Run("bsii decoder", BsiiDecoding);
 
+            Run("bus job block", BusJobBlock);
+            Run("sdk channel decode", SdkChannelDecode);
+            Run("sdk job json", SdkJobJson);
+            Run("job event times", JobEventTimes);
+            Run("bus job plugin contract", BusJobPluginContract);
+
             Console.WriteLine(_failures == 0 ? "ALL PASSED" : $"FAILED ({_failures})");
             return _failures == 0 ? 0 : 1;
         }

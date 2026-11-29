@@ -138,6 +138,7 @@
     <Compile Include="Data\GpsSyncPolicy.cs" />
     <Compile Include="Data\GpsTargetWatcher.cs" />
     <Compile Include="Data\SaveGpsParser.cs" />
+    <Compile Include="Data\BusJobBlockReader.cs" />
     <!-- Vendored SIIDecryptSharp (see SiiDecrypt\LICENSE) -->
     <Compile Include="SiiDecrypt\BSII_Decoder.cs" />
     <Compile Include="SiiDecrypt\BSII_Layout.cs" />
