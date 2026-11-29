@@ -190,6 +190,14 @@ namespace SIIDecryptSharp
             }
             return result;
         }
+        //0x41
+        public static Int32Vector2 DecodeInt32Vector2(ref byte[] bytes, ref int offset)
+        {
+            var result = new Int32Vector2();
+            result.A = DecodeInt32(ref bytes, ref offset);
+            result.B = DecodeInt32(ref bytes, ref offset);
+            return result;
+        }
         //0x11
         public static Int32Vector3 DecodeInt32Vector3(ref byte[] bytes, ref int offset)
         {

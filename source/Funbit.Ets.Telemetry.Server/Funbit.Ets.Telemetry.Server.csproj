@@ -138,6 +138,7 @@
     <Compile Include="Data\SaveGpsParser.cs" />
     <!-- Vendored SIIDecryptSharp (see SiiDecrypt\LICENSE) -->
     <Compile Include="SiiDecrypt\BSII_Decoder.cs" />
+    <Compile Include="SiiDecrypt\BSII_Layout.cs" />
     <Compile Include="SiiDecrypt\BSII_Serializer.cs" />
     <Compile Include="SiiDecrypt\DecoderUtils.cs" />
     <Compile Include="SiiDecrypt\Decryptor.cs" />

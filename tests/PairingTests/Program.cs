@@ -48,6 +48,7 @@ namespace PairingTests
             Run("gps sync plugin contract", GpsSyncContract);
             Run("save gps parser", SaveGpsParsing);
             Run("gps sync json", GpsSyncJson);
+            Run("bsii decoder", BsiiDecoding);
 
             Console.WriteLine(_failures == 0 ? "ALL PASSED" : $"FAILED ({_failures})");
             return _failures == 0 ? 0 : 1;

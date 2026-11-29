@@ -122,6 +122,9 @@ namespace SIIDecryptSharp
                             case (int)DataTypeIdFormat.VectorOf3Int32:
                                 sb.Append(SerializeInt32Vector3(ref segment, ref indent));
                                 break;
+                            case (int)DataTypeIdFormat.VectorOf2Int32:
+                                sb.Append(SerializeInt32Vector2(ref segment, ref indent));
+                                break;
                             case (int)DataTypeIdFormat.VectorOf3Single:
                                 sb.Append(SerializeSingleVector3(ref segment, ref indent));
                                 break;
@@ -534,6 +537,11 @@ namespace SIIDecryptSharp
             StringBuilder sb = new StringBuilder();
             sb.AppendLine(indent + data.Name + ": (" + SerializeSingle(vector.A) + "; " + SerializeSingle(vector.B) + ", " + SerializeSingle(vector.C) + ", " + SerializeSingle(vector.D) + ")");
             return sb.ToString();
+        }
+        public static string SerializeInt32Vector2(ref BSII_DataSegment data, ref string indent)
+        {
+            Int32Vector2 vector = data.Value as Int32Vector2;
+            return indent + data.Name + ": (" + vector.A + ", " + vector.B + ")" + Environment.NewLine;
         }
         public static string SerializeInt32Vector3(ref BSII_DataSegment data, ref string indent)
         {

@@ -87,6 +87,8 @@ namespace SIIDecryptSharp
         IdType3=0x3D,
         //Array of Id //EXPERIMENTAL
         ArrayOfIdE=0x3E,
+        //2 4 byte signed integers
+        VectorOf2Int32=0x41,
     }
     
     public class BSII_Data
@@ -160,93 +162,42 @@ namespace SIIDecryptSharp
                 throw new Exception("BSII version not supported");
             }
             
-            BSII_StructureBlock currentBlock = new BSII_StructureBlock();
-            UInt32 blockType = 0;
-            List<Tuple<uint, string>> blocks = new List<Tuple<uint, string>>();
-            Dictionary<uint, Dictionary<UInt32, string>> ordinalLists = new Dictionary<uint, Dictionary<UInt32, string>>();
-            do
+            var layout = new BSII_Layout(bytes, fileData.Header.Version);
+            layout.Read();
+            foreach (var block in layout.Blocks)
             {
-                blockType = BSII_Type_Decoder.DecodeUInt32(ref bytes, ref streamPos);
-
-                if (blockType == 0)
-                {
-                    currentBlock = new BSII_StructureBlock();
-                    currentBlock.Type = blockType;
-                    currentBlock.Validity = BSII_Type_Decoder.DecodeBool(ref bytes, ref streamPos);
-                    if (!currentBlock.Validity)
-                    {
-                        fileData.Blocks.Add(currentBlock);
-                        continue;
-                    }
-
-                    currentBlock.StructureId = BSII_Type_Decoder.DecodeUInt32(ref bytes, ref streamPos);
-                    currentBlock.Name = BSII_Type_Decoder.DecodeUTF8String(ref bytes, ref streamPos);
-                    
-                    BSII_DataSegment segment = new BSII_DataSegment();
-                    segment.Type = 999;
-
-                    while (segment.Type != 0)
-                    {
-                        segment = ReadDataBlock(ref bytes, ref streamPos);
-                        if(segment.Type == (uint)DataTypeIdFormat.OrdinalString && !ordinalLists.ContainsKey(currentBlock.StructureId))
-                        {
-                            ordinalLists[currentBlock.StructureId] = segment.Value as Dictionary<UInt32, string>;
-                        }
-                        currentBlock.Segments.Add(segment);
-
-                    }
-                    if (!fileData.Blocks.Any(x => x.StructureId == currentBlock.StructureId))
-                    {
-                        fileData.Blocks.Add(currentBlock);
-                    }
-                    
-                }
-                else
-                {
-                    var blockDataItem = fileData.Blocks.Where(x => x.StructureId == blockType).First();
-                    var blockData = new BSII_StructureBlock();
-                    blockData.StructureId = blockDataItem.StructureId;
-                    blockData.Name = blockDataItem.Name;
-                    blockData.Type = blockDataItem.Type;
-                    blockData.Validity = blockDataItem.Validity;
-                    blockData.Segments = new List<BSII_DataSegment>();
-                    foreach ( var segment in blockDataItem.Segments )
-                    {
-                        blockData.Segments.Add(new BSII_DataSegment()
-                        {
-                            Name = segment.Name,
-                            Type = segment.Type,
-                            Value = segment.Value,
-                        });
-                    }
-                    if (blockDataItem.ID != null)
-                    {
-                        blockData.ID = new IDComplexType()
-                        {
-                            Address = blockDataItem.ID.Address,
-                            PartCount = blockDataItem.ID.PartCount,
-                            Value = blockDataItem.ID.Value,
-                        };
-                    }
-                    Dictionary<UInt32, string> list = new Dictionary<UInt32, string>();
-                    if(ordinalLists.ContainsKey(blockData.StructureId)) list = ordinalLists[blockData.StructureId];
-                    LoadDataBlockLocal(ref bytes, ref streamPos, ref blockData, fileData.Header.Version, ref list);
-                    fileData.DecodedBlocks.Add(blockData);
-                    
-                }
-                
-            } while (streamPos < bytes.Length);
+                var blockData = new BSII_StructureBlock();
+                blockData.StructureId = block.Def.Id;
+                blockData.Name = block.Def.Name;
+                blockData.Validity = true;
+                for (int i = 0; i < block.Def.Types.Length; i++)
+                    blockData.Segments.Add(new BSII_DataSegment() { Name = block.Def.Names[i], Type = block.Def.Types[i] });
+                streamPos = block.Start + 4;
+                blockData.ID = BSII_Type_Decoder.DecodeID(ref bytes, ref streamPos);
+                LoadDataBlockLocal(ref bytes, block.Offsets, ref blockData, fileData.Header.Version, block.Def.Ordinals);
+                fileData.DecodedBlocks.Add(blockData);
+            }
+            foreach (var note in layout.Notes)
+                lock (Logged)
+                    if (Logged.Count < 1000 && Logged.Add(note))
+                        Log.Info(note);
 
             return BSII_Serializer.Serialize(ref fileData);
 
         }
 
-        private static bool LoadDataBlockLocal(ref byte[] bytes, ref int streamPos, ref BSII_StructureBlock segment, uint formatVersion, ref Dictionary<UInt32,string> values)
-        {
-            segment.ID = BSII_Type_Decoder.DecodeID(ref bytes, ref streamPos);
+        static readonly log4net.ILog Log = log4net.LogManager.GetLogger(typeof(BSII_Decoder));
+        static readonly HashSet<string> Logged = new HashSet<string>();
 
+        private static bool LoadDataBlockLocal(ref byte[] bytes, int[] offsets, ref BSII_StructureBlock segment, uint formatVersion, Dictionary<UInt32, string>[] ordinals)
+        {
+            var decoded = new bool[segment.Segments.Count];
             for(int i = 0; i < segment.Segments.Count; i ++)
             {
+                int streamPos = offsets[i];
+                if (streamPos < 0) continue;
+                decoded[i] = true;
+                var values = ordinals[i] ?? new Dictionary<UInt32, string>();
                 var dataType = (int)segment.Segments[i].Type;
                 switch(dataType)
                 {
@@ -368,33 +319,18 @@ namespace SIIDecryptSharp
                     case (int)DataTypeIdFormat.ArrayOfVectorOf2Single:
                         segment.Segments[i].Value = BSII_Type_Decoder.DecodeSingleVector2Array(ref bytes, ref streamPos);
                         break;
-                    case 0:
-                        continue;
+                    case (int)DataTypeIdFormat.VectorOf2Int32:
+                        segment.Segments[i].Value = BSII_Type_Decoder.DecodeInt32Vector2(ref bytes, ref streamPos);
+                        break;
                     default:
-                        Debug.WriteLine("UNKNOWN TYPE: " + dataType);
+                        decoded[i] = false;
                         break;
 
                 }
             }
+            segment.Segments = segment.Segments.Where((s, i) => decoded[i]).ToList();
 
             return true;
-        }
-
-        private static BSII_DataSegment ReadDataBlock(ref byte[] bytes, ref int streamPos)
-        {
-            var result = new BSII_DataSegment();
-            result.Type = BSII_Type_Decoder.DecodeUInt32(ref bytes, ref streamPos);
-            if (result.Type != 0)
-            {
-                result.Name = BSII_Type_Decoder.DecodeUTF8String(ref bytes, ref streamPos);
-            }
-            //IF THE TYPE IS 55
-            if(result.Type == (uint)DataTypeIdFormat.OrdinalString)
-            {
-                //READ THE ORDINAL STRING LIST NOW
-                result.Value = BSII_Type_Decoder.DecodeOrdinalStringList(ref bytes, ref streamPos);
-            }
-            return result;
         }
     }
 }
