@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
+using System.Text.RegularExpressions;
 
 namespace Funbit.Ets.Telemetry.Server.Data
 {
@@ -17,12 +18,17 @@ namespace Funbit.Ets.Telemetry.Server.Data
         public const string ModuleHeader = "X-TSGPS-Module";
         public const string ProfileHeader = "X-TSGPS-Profile";
         public const string ProfileKeysHeader = "X-TSGPS-Profile-Keys";
+        public const string FilesHeader = "X-TSGPS-Files";
+        public const string FilesSeenHeader = "X-TSGPS-Files-Seen";
 
         const int MaxConfigKeys = 32;
         const int MaxLogPatterns = 8;
         const int MaxLogPatternLength = 256;
         const int MaxModules = 8;
         const int MaxModuleLength = 64;
+        const int MaxFiles = 4;
+        const int MaxFileTemplateLength = 200;
+        static readonly Regex FileNameRegex = new Regex(@"^[a-z0-9-]{1,32}\z", RegexOptions.Compiled);
 
         public string DeviceId { get; set; }
         public uint? QuickSave { get; set; }
@@ -36,6 +42,7 @@ namespace Funbit.Ets.Telemetry.Server.Data
         public List<string> Modules { get; set; }
         public string ProfileType { get; set; }
         public string ProfileId { get; set; }
+        public List<FileAsk> Files { get; set; }
 
         public static AppRequest From(string deviceId, Func<string, string> header)
         {
@@ -76,10 +83,44 @@ namespace Funbit.Ets.Telemetry.Server.Data
                 request.ProfileType = profile[0];
                 request.ProfileId = profile[1];
             }
+            var files = Split(header(FilesHeader)).Select(ParseFile).Where(f => f != null)
+                .GroupBy(f => f.Name).Select(g => g.First()).Take(MaxFiles).ToList();
+            if (files.Count > 0)
+            {
+                request.Files = files;
+                foreach (var seen in Split(header(FilesSeenHeader)).Select(s => s.Split(':')))
+                {
+                    var file = seen.Length == 3 ? files.FirstOrDefault(f => f.Name == seen[0]) : null;
+                    if (file != null && int.TryParse(seen[1], out int session) && int.TryParse(seen[2], out int next))
+                    {
+                        file.Session = session;
+                        file.Next = next;
+                    }
+                }
+            }
             return request;
+        }
+
+        static FileAsk ParseFile(string entry)
+        {
+            var parts = entry.Split('|').Select(Uri.UnescapeDataString).ToList();
+            if (parts.Count < 3 || parts.Count > 2 + MaxLogPatterns || !FileNameRegex.IsMatch(parts[0])
+                || parts[1].Length > MaxFileTemplateLength || !FileLines.IsTemplate(parts[1])
+                || parts.Skip(2).Any(p => p.Length == 0 || p.Length > MaxLogPatternLength))
+                return null;
+            return new FileAsk { Name = parts[0], Template = parts[1], Patterns = parts.Skip(2).ToList() };
         }
 
         static IEnumerable<string> Split(string value) =>
             (value ?? "").Split(',').Select(v => v.Trim()).Where(v => v.Length > 0);
+    }
+
+    public class FileAsk
+    {
+        public string Name { get; set; }
+        public string Template { get; set; }
+        public List<string> Patterns { get; set; }
+        public int Session { get; set; }
+        public int Next { get; set; }
     }
 }

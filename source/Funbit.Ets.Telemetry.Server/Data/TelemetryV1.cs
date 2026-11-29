@@ -21,6 +21,7 @@ namespace Funbit.Ets.Telemetry.Server.Data
         public JObject Config { get; set; }
         public LogV1 Log { get; set; }
         public JObject Modules { get; set; }
+        public Dictionary<string, FileLinesV1> Files { get; set; }
     }
 
     public class SaveV1
@@ -54,6 +55,15 @@ namespace Funbit.Ets.Telemetry.Server.Data
         public int Next { get; set; }
         public List<string> Lines { get; set; }
         public bool More { get; set; }
+    }
+
+    public class FileLinesV1
+    {
+        public int Session { get; set; }
+        public int Next { get; set; }
+        public List<string> Lines { get; set; }
+        public bool More { get; set; }
+        public bool Exists { get; set; }
     }
 
     public class TruckersMpV1

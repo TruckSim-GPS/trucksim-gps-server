@@ -140,7 +140,9 @@ namespace Funbit.Ets.Telemetry.Server.Data
                     GameLogFilter.Asked(request);
                 if (request?.Modules != null)
                     GameModules.Asked(request);
-                if (request?.Log != null || request?.Modules != null)
+                if (request?.Files != null)
+                    FileLines.Asked(request);
+                if (request?.Log != null || request?.Modules != null || request?.Files != null)
                     ProfileWatcher.Start();
 
                 var game = new GameV1
@@ -180,7 +182,8 @@ namespace Funbit.Ets.Telemetry.Server.Data
                     Save = request?.QuickSave != null ? SaveFor(request, scs, profileDir, gameKey) : null,
                     Config = request?.Config != null ? ConfigFor(request, profileDir) : null,
                     Log = request?.Log != null ? GameLogFilter.LinesFor(request) : null,
-                    Modules = request?.Modules != null ? GameModules.For(request) : null
+                    Modules = request?.Modules != null ? GameModules.For(request) : null,
+                    Files = request?.Files != null ? FileLines.LinesFor(request) : null
                 };
             }
         }

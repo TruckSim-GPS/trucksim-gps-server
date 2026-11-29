@@ -52,6 +52,7 @@ namespace Funbit.Ets.Telemetry.Server.Data
             {
                 Log.Debug("Game log read failed", ex);
             }
+            FileLines.Poll(game, _pid);
         }
 
         static void Reset(int pid, DateTime? processStart)
@@ -59,6 +60,7 @@ namespace Funbit.Ets.Telemetry.Server.Data
             _pid = pid;
             _processStart = processStart;
             GameModules.Reset();
+            FileLines.Reset();
             ResetLog();
         }
 

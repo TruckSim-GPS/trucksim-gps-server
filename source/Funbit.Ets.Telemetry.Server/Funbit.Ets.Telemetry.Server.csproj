@@ -138,6 +138,7 @@
     <Compile Include="Data\SteamPersona.cs" />
     <Compile Include="Data\AppRequest.cs" />
     <Compile Include="Data\GameLogFilter.cs" />
+    <Compile Include="Data\FileLines.cs" />
     <Compile Include="Data\SaveReader.cs" />
     <Compile Include="Data\SaveWatcher.cs" />
     <Compile Include="Data\BusJobBlockReader.cs" />

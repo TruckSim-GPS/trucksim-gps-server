@@ -48,6 +48,10 @@ namespace PairingTests
             Run("game log filter", GameLogFiltering);
             Run("game log tail", GameLogTail);
             Run("game modules", GameModuleProbe);
+            Run("file lines headers", FileLinesHeaders);
+            Run("file templates", FileTemplates);
+            Run("file lines tail", FileLinesTail);
+            Run("file lines json", FileLinesJson);
             Run("profile config", ProfileConfig);
             Run("profile folders", ProfileFolders);
             Run("save, config and log json", SaveJson);
