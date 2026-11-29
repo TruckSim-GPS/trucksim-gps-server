@@ -130,9 +130,11 @@
     <Compile Include="Data\ScsTelemetryDataReader.cs" />
     <Compile Include="Data\TelemetryV1.cs" />
     <Compile Include="Data\ProfileWatcher.cs" />
+    <Compile Include="Data\TruckersMpBlockReader.cs" />
     <Compile Include="Data\TruckersMpWatcher.cs" />
     <Compile Include="Data\GameProfileScanner.cs" />
     <Compile Include="Data\GameHomeResolver.cs" />
+    <Compile Include="Data\SteamPersona.cs" />
     <Compile Include="Data\GpsSyncPolicy.cs" />
     <Compile Include="Data\GpsTargetWatcher.cs" />
     <Compile Include="Data\SaveGpsParser.cs" />

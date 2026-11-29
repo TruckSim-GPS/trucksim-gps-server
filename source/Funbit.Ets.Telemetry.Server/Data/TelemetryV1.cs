@@ -15,6 +15,17 @@ namespace Funbit.Ets.Telemetry.Server.Data
         public GameplayV1 Gameplay { get; set; }
         public GpsRouteV1 GpsRoute { get; set; }
         public SelectedJobV1 SelectedJob { get; set; }
+        public TruckersMpV1 TruckersMp { get; set; }
+    }
+
+    public class TruckersMpV1
+    {
+        public long AgeMs { get; set; }
+        public bool Connected { get; set; }
+        public bool Faulted { get; set; }
+        public ulong ServerId { get; set; }
+        public ulong AccountId { get; set; }
+        public ulong CompanyId { get; set; }
     }
 
     public class GameV1
@@ -28,6 +39,7 @@ namespace Funbit.Ets.Telemetry.Server.Data
         public string TelemetryPluginVersion { get; set; }
         public float TimeScale { get; set; }
         public DateTime NextRestStopTime { get; set; }
+        public long MultiplayerTimeOffset { get; set; }
     }
 
     public class TruckV1

@@ -6,9 +6,9 @@ using Newtonsoft.Json;
 namespace Funbit.Ets.Telemetry.Server.Controllers
 {
     /// <summary>
-    /// Endpoint helpers for the game profile API consumed by the mobile app's
-    /// mods configuration screen. The state endpoint is cheap enough to poll:
-    /// it only reads in-memory state maintained by <see cref="ProfileWatcher"/>.
+    /// Endpoint helpers for the game profile API. The state endpoint is cheap enough to poll:
+    /// it only reads in-memory state maintained by <see cref="ProfileWatcher"/>
+    /// and the cached <see cref="SteamPersona"/> name.
     /// </summary>
     public static class GameProfileEndpoints
     {
@@ -48,6 +48,7 @@ namespace Funbit.Ets.Telemetry.Server.Controllers
                 revision = state.Revision,
                 activeProfile,
                 truckersMp = new { active = mpActive, clientVersion = mpActive ? mp.ClientVersion : null },
+                steamName = SteamPersona.GetName(),
             }, JsonHelper.RestSettings);
         }
 

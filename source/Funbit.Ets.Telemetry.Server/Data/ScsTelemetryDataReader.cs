@@ -92,7 +92,8 @@ namespace Funbit.Ets.Telemetry.Server.Data
                     GameProductVersion = Ets2ProcessHelper.LastRunningGameProductVersion ?? TruckersMpWatcher.LoggedGameVersion,
                     TelemetryPluginVersion = scs?.DllVersion.ToString(),
                     TimeScale = scs?.CommonValues?.Scale ?? 0f,
-                    NextRestStopTime = scs?.CommonValues?.NextRestStopTime?.Date ?? DateTime.MinValue
+                    NextRestStopTime = scs?.CommonValues?.NextRestStopTime?.Date ?? DateTime.MinValue,
+                    MultiplayerTimeOffset = scs?.MultiplayerTimeOffset ?? 0
                 };
 
                 var truck = MapTruck(scs);
@@ -133,7 +134,8 @@ namespace Funbit.Ets.Telemetry.Server.Data
                     Navigation = nav,
                     Gameplay = gameplay,
                     GpsRoute = gps?.Route,
-                    SelectedJob = gps?.SelectedJob
+                    SelectedJob = gps?.SelectedJob,
+                    TruckersMp = TruckersMpBlockReader.Instance.ReadHeader()
                 };
             }
         }

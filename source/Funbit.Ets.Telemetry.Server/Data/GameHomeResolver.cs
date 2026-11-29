@@ -89,18 +89,22 @@ namespace Funbit.Ets.Telemetry.Server.Data
             }
         }
 
+        internal static string SteamRoot()
+        {
+            using (var key = Registry.CurrentUser.OpenSubKey(@"Software\Valve\Steam"))
+                return (key?.GetValue("SteamPath") as string)?.Replace('/', '\\');
+        }
+
+        internal static int ActiveSteamUser()
+        {
+            using (var key = Registry.CurrentUser.OpenSubKey(@"Software\Valve\Steam\ActiveProcess"))
+                return key?.GetValue("ActiveUser") as int? ?? 0;
+        }
+
         static string FindActiveLocalConfig()
         {
-            string steamRoot;
-            int activeUser;
-            using (var key = Registry.CurrentUser.OpenSubKey(@"Software\Valve\Steam"))
-            {
-                steamRoot = (key?.GetValue("SteamPath") as string)?.Replace('/', '\\');
-            }
-            using (var key = Registry.CurrentUser.OpenSubKey(@"Software\Valve\Steam\ActiveProcess"))
-            {
-                activeUser = key?.GetValue("ActiveUser") as int? ?? 0;
-            }
+            string steamRoot = SteamRoot();
+            int activeUser = ActiveSteamUser();
             if (string.IsNullOrEmpty(steamRoot))
                 return null;
             string userData = Path.Combine(steamRoot, "userdata");
@@ -160,7 +164,7 @@ namespace Funbit.Ets.Telemetry.Server.Data
             return tokens;
         }
 
-        static string Lookup(Dictionary<string, object> node, params string[] path)
+        internal static string Lookup(Dictionary<string, object> node, params string[] path)
         {
             object value = node;
             foreach (string key in path)
@@ -195,8 +199,16 @@ namespace Funbit.Ets.Telemetry.Server.Data
 
         static string ReadVdfToken(string text, ref int pos)
         {
-            while (pos < text.Length && char.IsWhiteSpace(text[pos]))
-                pos++;
+            while (pos < text.Length)
+            {
+                if (char.IsWhiteSpace(text[pos]))
+                    pos++;
+                else if (text[pos] == '/' && pos + 1 < text.Length && text[pos + 1] == '/')
+                    while (pos < text.Length && text[pos] != '\n')
+                        pos++;
+                else
+                    break;
+            }
             if (pos >= text.Length)
                 return null;
             char c = text[pos];
@@ -208,7 +220,7 @@ namespace Funbit.Ets.Telemetry.Server.Data
             if (c != '"')
             {
                 int start = pos;
-                while (pos < text.Length && !char.IsWhiteSpace(text[pos]))
+                while (pos < text.Length && !char.IsWhiteSpace(text[pos]) && "{}\"".IndexOf(text[pos]) < 0)
                     pos++;
                 return text.Substring(start, pos - start);
             }

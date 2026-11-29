@@ -386,6 +386,7 @@ namespace Funbit.Ets.Telemetry.Server
                 response = HandleTelemetryRequest(request);
             else if (path == "/api/game/state" || path == "/api/game/profiles" || path == "/api/game/profile-mods")
                 response = HandleGameProfileRequest(request, path, query);
+            else if (path == "/api/truckersmp/players") response = HandleTruckersMpPlayers(request);
             else if (path == "/api/pair/hello") response = HandlePairHello(request);
             else if (path == "/api/pair/complete") response = HandlePairComplete(request);
             else if (path == "/api/pair/complete-lan") response = HandlePairCompleteLan(request);
@@ -671,6 +672,19 @@ namespace Funbit.Ets.Telemetry.Server
             return JsonResponse(new { });
         }
 
+        private HttpResponse HandleTruckersMpPlayers(HttpRequest request)
+        {
+            if (request.Method != "GET") return MethodNotAllowed();
+            return new HttpResponse
+            {
+                StatusCode = 200,
+                StatusText = "OK",
+                ContentType = "application/octet-stream",
+                BodyBytes = TruckersMpBlockReader.Instance.ReadRaw(),
+                CacheControl = "no-cache"
+            };
+        }
+
         private HttpResponse HandleVoice(HttpRequest request, string path, string deviceId)
         {
             if (request.Method != "POST") return MethodNotAllowed();
@@ -743,7 +757,7 @@ namespace Funbit.Ets.Telemetry.Server
 
         private async Task SendHttpResponseAsync(NetworkStream stream, HttpResponse response, bool closeConnection = false)
         {
-            var bodyBytes = Encoding.UTF8.GetBytes(response.Body ?? "");
+            var bodyBytes = response.BodyBytes ?? Encoding.UTF8.GetBytes(response.Body ?? "");
 
             var responseBuilder = new StringBuilder();
             responseBuilder.AppendFormat("HTTP/1.1 {0} {1}\r\n", response.StatusCode, response.StatusText);
@@ -804,6 +818,7 @@ namespace Funbit.Ets.Telemetry.Server
             public string StatusText { get; set; }
             public string ContentType { get; set; }
             public string Body { get; set; }
+            public byte[] BodyBytes { get; set; }
             public string CacheControl { get; set; }
             public Dictionary<string, string> ExtraHeaders { get; } = new Dictionary<string, string>();
         }

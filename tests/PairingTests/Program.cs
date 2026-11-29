@@ -48,6 +48,8 @@ namespace PairingTests
             Run("gps sync plugin contract", GpsSyncContract);
             Run("save gps parser", SaveGpsParsing);
             Run("gps sync json", GpsSyncJson);
+            Run("truckersmp block", TruckersMpBlock);
+            Run("steam persona", SteamPersonaPick);
             Run("bsii decoder", BsiiDecoding);
 
             Console.WriteLine(_failures == 0 ? "ALL PASSED" : $"FAILED ({_failures})");
@@ -536,6 +538,9 @@ namespace PairingTests
                 using (var http = new HttpClient { BaseAddress = new Uri($"http://127.0.0.1:{port}/") })
                 {
                     server.Start();
+                    var tmp = await http.GetAsync("/api/truckersmp/players");
+                    var tmpBody = await tmp.Content.ReadAsByteArrayAsync();
+                    Check(tmp.IsSuccessStatusCode && tmp.Content.Headers.ContentType.MediaType == "application/octet-stream" && tmpBody.Length >= 64, "GET /api/truckersmp/players -> the raw block, binary");
                     var hello = JObject.Parse(await http.GetStringAsync("/api/pair/hello"));
                     Check((string)hello["pcId"] == settings.PcId && (string)hello["name"] == Environment.MachineName && (int)hello["serverVersion"] == 7 && !(bool)hello["standby"] && (bool)hello["standbyRenew"], "GET /api/pair/hello -> {pcId, name, serverVersion: 7, standby: false, standbyRenew: true}");
 
