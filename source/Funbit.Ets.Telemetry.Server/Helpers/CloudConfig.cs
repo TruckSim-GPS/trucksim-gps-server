@@ -6,7 +6,7 @@ namespace Funbit.Ets.Telemetry.Server.Helpers
     {
         public const string WebsiteUrl = "https://trucksimgps.com/";
         public const string ConnectHelpUrl = "https://trucksimgps.com/connect-help";
-        public const int ProtocolVersion = 7;
+        public const int ProtocolVersion = 8;
         const string ProductionApiBaseUrl = "https://api.trucksimgps.com";
 
 #if DEBUG

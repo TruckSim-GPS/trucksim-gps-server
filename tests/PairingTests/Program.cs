@@ -42,16 +42,18 @@ namespace PairingTests
             Run("voice decoder", VoiceDecode);
             Run("voice fx vectors", VoiceFxVectors);
             Run("voice routes", () => VoiceRoutes().GetAwaiter().GetResult());
-            Run("gps sync policy", GpsSyncPolicyRules);
-            Run("gps sync press window", GpsSyncPressWindow);
-            Run("gps sync swallowed press", GpsSyncSwallowedPress);
-            Run("gps sync plugin contract", GpsSyncContract);
-            Run("save gps parser", SaveGpsParsing);
-            Run("gps sync json", GpsSyncJson);
+            Run("quick save plugin contract", QuickSaveContract);
+            Run("save reader", SaveReading);
+            Run("app request headers", AppRequestHeaders);
+            Run("game log filter", GameLogFiltering);
+            Run("game log tail", GameLogTail);
+            Run("game modules", GameModuleProbe);
+            Run("profile config", ProfileConfig);
+            Run("profile folders", ProfileFolders);
+            Run("save, config and log json", SaveJson);
             Run("truckersmp block", TruckersMpBlock);
             Run("steam persona", SteamPersonaPick);
             Run("bsii decoder", BsiiDecoding);
-
             Run("bus job block", BusJobBlock);
             Run("sdk channel decode", SdkChannelDecode);
             Run("sdk job json", SdkJobJson);
@@ -555,10 +557,18 @@ namespace PairingTests
                     var tmpBody = await tmp.Content.ReadAsByteArrayAsync();
                     Check(tmp.IsSuccessStatusCode && tmp.Content.Headers.ContentType.MediaType == "application/octet-stream" && tmpBody.Length >= 64, "GET /api/truckersmp/players -> the raw block, binary");
                     var hello = JObject.Parse(await http.GetStringAsync("/api/pair/hello"));
-                    Check((string)hello["pcId"] == settings.PcId && (string)hello["name"] == Environment.MachineName && (int)hello["serverVersion"] == 7 && !(bool)hello["standby"] && (bool)hello["standbyRenew"], "GET /api/pair/hello -> {pcId, name, serverVersion: 7, standby: false, standbyRenew: true}");
+                    Check((string)hello["pcId"] == settings.PcId && (string)hello["name"] == Environment.MachineName && (int)hello["serverVersion"] == 8 && !(bool)hello["standby"] && (bool)hello["standbyRenew"], "GET /api/pair/hello -> {pcId, name, serverVersion: 8, standby: false, standbyRenew: true}");
 
                     var telemetry = JObject.Parse(await (await http.SendAsync(WithDevice(HttpMethod.Get, "/api/ets2/telemetry", deviceId))).Content.ReadAsStringAsync());
-                    Check((int)telemetry["serverVersion"] == 7 && devices.Get(deviceId)?.DeviceKey == null, "telemetry serverVersion is 7; the device is listed before it links");
+                    Check((int)telemetry["serverVersion"] == 8 && devices.Get(deviceId)?.DeviceKey == null, "telemetry serverVersion is 8; the device is listed before it links");
+                    var state = JObject.Parse(await (await http.SendAsync(WithDevice(HttpMethod.Get, "/api/game/state?game=ets2", deviceId))).Content.ReadAsStringAsync());
+                    Check(state["gameRunning"]?.Type == JTokenType.Boolean && state["revision"]?.Type == JTokenType.Integer && state.Count == 4, "GET /api/game/state -> gameRunning, game, revision, steamName");
+                    Check((await http.SendAsync(WithDevice(HttpMethod.Get, "/api/game/profile?game=ets2&id=414243&type=local", deviceId))).StatusCode == HttpStatusCode.BadRequest,
+                        "GET /api/game/profile without paths -> 400");
+                    var files = await http.SendAsync(WithDevice(HttpMethod.Post, "/api/game/files?game=ets2", deviceId, new StringContent("{\"mod\":[\"absent-entry.scs\"]}")));
+                    var filesJson = JObject.Parse(await files.Content.ReadAsStringAsync());
+                    Check(files.IsSuccessStatusCode && ((JObject)filesJson["mod"]).Count == 0 && filesJson["workshop"]?.Type == JTokenType.Object, "POST /api/game/files -> the entries that exist");
+                    Check((await http.SendAsync(WithDevice(HttpMethod.Get, "/api/game/files?game=ets2", deviceId))).StatusCode == HttpStatusCode.MethodNotAllowed, "files: POST only");
 
                     var missing = await http.PostAsync("/api/pair/complete", Json(new { deviceId, deviceName = "Pixel 8", proof = "AA", nonce = "AA" }));
                     Check(missing.StatusCode == HttpStatusCode.NotFound, "complete without a live session -> 404");
@@ -584,21 +594,18 @@ namespace PairingTests
                     var tracked = await http.SendAsync(request);
                     Check(!tracked.Headers.Contains("X-TSGPS-Pair"), "linked device request carries no pair offer");
 
-                    Check(!devices.AppState().WantsGameRoute, "no device asks for the game route by default");
+                    var unasked = JObject.Parse(await (await http.SendAsync(WithDevice(HttpMethod.Get, "/api/ets2/telemetry", deviceId))).Content.ReadAsStringAsync());
+                    Check(unasked["save"].Type == JTokenType.Null && unasked["config"].Type == JTokenType.Null && unasked["log"].Type == JTokenType.Null,
+                        "a poll without X-TSGPS-* headers asks for nothing more");
                     request = WithDevice(HttpMethod.Get, "/api/ets2/telemetry", deviceId);
-                    request.Headers.Add("X-TSGPS-Game-Route", "1");
-                    await http.SendAsync(request);
-                    Check(devices.AppState().WantsGameRoute, "a telemetry poll with X-TSGPS-Game-Route: 1 asks for the game route");
-                    await http.SendAsync(WithDevice(HttpMethod.Get, "/api/pair/hello", deviceId));
-                    Check(devices.AppState().WantsGameRoute, "other requests leave the game-route flag alone");
-                    await http.SendAsync(WithDevice(HttpMethod.Get, "/api/ets2/telemetry", deviceId));
-                    Check(!devices.AppState().WantsGameRoute, "a telemetry poll without the header drops it");
-                    request = WithDevice(HttpMethod.Get, "/api/ets2/telemetry", deviceId);
-                    request.Headers.Add("X-TSGPS-Game-Route", "1");
-                    await http.SendAsync(request);
-                    lock (settings.Sync)
-                        devices.Get(deviceId).GameRouteWantedAt -= LinkedDeviceStore.ConnectedWindow;
-                    Check(!devices.AppState().WantsGameRoute, "the game-route flag expires like the connection does");
+                    request.Headers.Add("X-TSGPS-Quick-Save", "0");
+                    request.Headers.Add("X-TSGPS-Save", "garage.name");
+                    request.Headers.Add("X-TSGPS-Config", "r_fullscreen");
+                    request.Headers.Add("X-TSGPS-Log", Uri.EscapeDataString(@"^\[route test\]"));
+                    var asked = JObject.Parse(await (await http.SendAsync(request)).Content.ReadAsStringAsync());
+                    Check((long)asked["save"]["now"] > 0 && asked["save"]["quickSave"].Type == JTokenType.Null && asked["save"]["read"].Type == JTokenType.Null,
+                        "the save block answers with the PC clock; no game, no quick save and no read");
+                    Check(asked["config"]["r_fullscreen"].Type == JTokenType.Null && asked["log"]["lines"].Count() == 0, "config and log blocks answer what was asked");
 
                     string manualId = Crypto.RandomHexId();
                     request = new HttpRequestMessage(HttpMethod.Get, "/api/ets2/telemetry");

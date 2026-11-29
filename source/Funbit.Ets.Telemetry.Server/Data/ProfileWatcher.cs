@@ -3,28 +3,16 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Reflection;
-using System.Text;
 using System.Text.RegularExpressions;
 using System.Threading;
 using Funbit.Ets.Telemetry.Server.Helpers;
-using SIIDecryptSharp;
+using Newtonsoft.Json;
 
 namespace Funbit.Ets.Telemetry.Server.Data
 {
-    public class ProfileState
-    {
-        public int Revision { get; set; }
-        public string ActiveProfileId { get; set; }
-        public string ActiveProfileType { get; set; }
-        public string ActiveSaveDir { get; set; }
-    }
-
     /// <summary>
-    /// Watches the running game's profile folders to track the active profile and its mod
-    /// configuration. The game rewrites the selected profile's config_local.cfg whenever a
-    /// session starts or ends, and profile.sii whenever the mod list is saved; both are plain
-    /// file writes for local and Steam Cloud profiles alike. Each change bumps a revision
-    /// counter that clients poll for.
+    /// Watches the running game's profile folders and counts a revision up whenever a profile appears or goes, a
+    /// profile's config_local.cfg is written, or the profile.sii values at the paths the app asks for change.
     /// </summary>
     public static class ProfileWatcher
     {
@@ -35,23 +23,22 @@ namespace Funbit.Ets.Telemetry.Server.Data
 
         class Profile
         {
-            public string Id;
-            public string Type;
             public string Name;
-            public DateTime ConfigWriteTime;
             public string SiiPath;
-            public DateTime SiiWriteTime;
-            public string Mods;
+            public long? ConfigLocalWritten;
+            public long? SiiWritten;
+            public string ValuesKey;
+            public string Values;
         }
 
         class State
         {
             public int Revision;
-            public string ActiveId;
-            public string ActiveType;
-            public string ActiveSaveDir;
             public Dictionary<string, Profile> Profiles = new Dictionary<string, Profile>();
         }
+
+        static readonly Regex ConfigLineRegex = new Regex(
+            @"^\s*uset\s+(\S+)\s+""([^""]*)""", RegexOptions.Compiled);
 
         static readonly object Lock = new object();
         static readonly Dictionary<string, State> States = new Dictionary<string, State>
@@ -59,27 +46,58 @@ namespace Funbit.Ets.Telemetry.Server.Data
             { "ets2", new State() },
             { "ats", new State() },
         };
+        static List<SavePath> _keys;
+        static string _configPath;
+        static DateTime _configWrittenAt;
+        static Dictionary<string, string> _config = new Dictionary<string, string>();
         static List<string> _steamRoots = new List<string>();
         static string _lastError;
         static Thread _thread;
 
-        public static ProfileState GetState(string game)
+        public static int GetRevision(string game)
         {
-            EnsureStarted();
+            Start();
             lock (Lock)
-            {
-                var state = States[game];
-                return new ProfileState
-                {
-                    Revision = state.Revision,
-                    ActiveProfileId = state.ActiveId,
-                    ActiveProfileType = state.ActiveType,
-                    ActiveSaveDir = state.ActiveSaveDir,
-                };
-            }
+                return States[game].Revision;
         }
 
-        static void EnsureStarted()
+        public static void Asked(List<SavePath> keys)
+        {
+            if (keys == null || keys.Count == 0)
+                return;
+            lock (Lock)
+                _keys = keys;
+        }
+
+        /// <summary>The folder holding a watched profile's profile.sii, its save folder and config.cfg; null when unknown.</summary>
+        public static string ProfileDir(string game, string type, string id)
+        {
+            lock (Lock)
+                return States[game].Profiles.TryGetValue(type + "/" + id, out var profile) && profile.SiiPath != null
+                    ? Path.GetDirectoryName(profile.SiiPath)
+                    : null;
+        }
+
+        public static IReadOnlyDictionary<string, string> ReadConfig(string path)
+        {
+            var writtenAt = File.Exists(path) ? File.GetLastWriteTimeUtc(path) : DateTime.MinValue;
+            lock (Lock)
+                if (path == _configPath && writtenAt == _configWrittenAt)
+                    return _config;
+            var config = new Dictionary<string, string>();
+            if (writtenAt != DateTime.MinValue)
+                using (var reader = new StreamReader(new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete)))
+                    config = ParseConfig(reader);
+            lock (Lock)
+            {
+                _configPath = path;
+                _configWrittenAt = writtenAt;
+                _config = config;
+            }
+            return config;
+        }
+
+        public static void Start()
         {
             lock (Lock)
             {
@@ -103,7 +121,7 @@ namespace Funbit.Ets.Telemetry.Server.Data
                     {
                         if (watched != null)
                         {
-                            TruckersMpWatcher.Poll(watched);
+                            GameLogReader.Poll(watched);
                             Log.InfoFormat("[{0}] Game closed; stopped watching", watched);
                         }
                         if (game != null)
@@ -143,63 +161,68 @@ namespace Funbit.Ets.Telemetry.Server.Data
 
         static void Poll(string game)
         {
-            var found = Scan(game);
+            var found = GameProfileScanner.ScanProfiles(game, _steamRoots);
             Dictionary<string, Profile> known;
+            List<SavePath> keys;
             lock (Lock)
-                known = new Dictionary<string, Profile>(States[game].Profiles);
+            {
+                known = States[game].Profiles;
+                keys = _keys;
+            }
+            GameLogReader.Poll(game);
 
             // A root that is briefly unreadable must not read as every profile deleted.
             if (found.Count == 0 && known.Count > 0)
                 return;
 
+            string keysKey = keys == null ? null : string.Join(";", keys.Select(k => k.Text));
+            var profiles = new Dictionary<string, Profile>();
             var changes = new List<string>();
-            foreach (var pair in found)
+            foreach (var folder in found)
             {
-                Profile old;
-                if (!known.TryGetValue(pair.Key, out old))
+                string key = folder.Type + "/" + folder.Id;
+                var profile = new Profile
                 {
-                    pair.Value.Mods = ReadMods(pair.Value.SiiPath);
-                    if (pair.Value.Mods == null)
-                        pair.Value.SiiWriteTime = DateTime.MinValue;
+                    Name = folder.Name,
+                    SiiPath = folder.SiiPath,
+                    ConfigLocalWritten = GameProfileScanner.WrittenAt(folder.ConfigLocalPath),
+                    SiiWritten = GameProfileScanner.WrittenAt(folder.SiiPath)
+                };
+                profiles[key] = profile;
+                if (!known.TryGetValue(key, out var old))
+                {
+                    Read(profile, keys, keysKey);
                     if (known.Count > 0)
-                        changes.Add(string.Format("Profile '{0}' added", pair.Value.Name));
+                        changes.Add(string.Format("Profile '{0}' ({1}) added", folder.Name, folder.Type));
                     continue;
                 }
-                pair.Value.Mods = old.Mods;
-                if (pair.Value.SiiWriteTime == old.SiiWriteTime)
+                profile.ValuesKey = old.ValuesKey;
+                profile.Values = old.Values;
+                if (profile.ConfigLocalWritten != old.ConfigLocalWritten)
+                    changes.Add(string.Format("Profile '{0}' ({1}) config_local.cfg written", folder.Name, folder.Type));
+                bool siiWritten = profile.SiiWritten != old.SiiWritten;
+                if (!siiWritten && profile.ValuesKey == keysKey)
                     continue;
-                string mods = ReadMods(pair.Value.SiiPath);
-                if (mods == null)
+                if (!Read(profile, keys, keysKey))
                 {
-                    pair.Value.SiiWriteTime = old.SiiWriteTime;
+                    profile.SiiWritten = old.SiiWritten;
+                    profile.ValuesKey = old.ValuesKey;
+                    profile.Values = old.Values;
                     continue;
                 }
-                pair.Value.Mods = mods;
-                if (mods != old.Mods)
-                    changes.Add(string.Format("Profile '{0}' mods changed", pair.Value.Name));
+                if (siiWritten && (keysKey == null || old.ValuesKey != keysKey || profile.Values != old.Values))
+                    changes.Add(string.Format("Profile '{0}' ({1}) profile.sii changed", folder.Name, folder.Type));
             }
-            foreach (var pair in known.Where(k => !found.ContainsKey(k.Key)))
+            foreach (var pair in known.Where(k => !profiles.ContainsKey(k.Key)))
                 changes.Add(string.Format("Profile '{0}' removed", pair.Value.Name));
             if (known.Count == 0 && found.Count > 0)
                 changes.Add(string.Format("Profiles found: {0}", found.Count));
-            if (TruckersMpWatcher.Poll(game))
-                changes.Add("TruckersMP state changed");
 
-            var active = found.Values.OrderByDescending(p => p.ConfigWriteTime).FirstOrDefault();
             int revision;
             lock (Lock)
             {
                 var state = States[game];
-                if (active?.Id != state.ActiveId)
-                {
-                    state.ActiveId = active?.Id;
-                    state.ActiveType = active?.Type;
-                    state.ActiveSaveDir = null;
-                    changes.Add(string.Format("Active profile '{0}' ({1})", active?.Name, active?.Type));
-                }
-                if (active?.SiiPath != null)
-                    state.ActiveSaveDir = Path.Combine(Path.GetDirectoryName(active.SiiPath), "save");
-                state.Profiles = found;
+                state.Profiles = profiles;
                 if (changes.Count > 0)
                     state.Revision++;
                 revision = state.Revision;
@@ -208,61 +231,36 @@ namespace Funbit.Ets.Telemetry.Server.Data
                 Log.InfoFormat("[{0}] {1}, revision {2}", game, change, revision);
         }
 
-        // config_local.cfg lives under Documents for both profile types; profile.sii under
-        // Documents for local profiles and under Steam userdata for Steam Cloud ones.
-        static Dictionary<string, Profile> Scan(string game)
+        static bool Read(Profile profile, List<SavePath> keys, string keysKey)
         {
-            var result = new Dictionary<string, Profile>();
-            string documents = GameProfileScanner.GetDocumentsRoot(game);
-            AddProfiles(result, Path.Combine(documents, "profiles"), "local",
-                id => Path.Combine(documents, "profiles", id, "profile.sii"));
-            AddProfiles(result, Path.Combine(documents, "steam_profiles"), "steam",
-                id => _steamRoots.Select(r => Path.Combine(r, id, "profile.sii")).FirstOrDefault(File.Exists));
-            return result;
-        }
-
-        static void AddProfiles(Dictionary<string, Profile> result, string root, string type,
-            Func<string, string> siiPath)
-        {
-            if (!Directory.Exists(root))
-                return;
-            foreach (var dir in Directory.GetDirectories(root))
-            {
-                string id = Path.GetFileName(dir);
-                string name = GameProfileScanner.TryDecodeHexName(id);
-                string config = Path.Combine(dir, "config_local.cfg");
-                if (name == null || !File.Exists(config))
-                    continue;
-                string sii = siiPath(id);
-                if (sii != null && !File.Exists(sii))
-                    sii = null;
-                result[type + "/" + id] = new Profile
-                {
-                    Id = id,
-                    Type = type,
-                    Name = name,
-                    ConfigWriteTime = File.GetLastWriteTimeUtc(config),
-                    SiiPath = sii,
-                    SiiWriteTime = sii == null ? DateTime.MinValue : File.GetLastWriteTimeUtc(sii),
-                };
-            }
-        }
-
-        static string ReadMods(string siiPath)
-        {
-            if (siiPath == null)
-                return "";
+            profile.ValuesKey = keysKey;
+            profile.Values = null;
+            if (keys == null || profile.SiiPath == null)
+                return true;
             try
             {
-                string text = Encoding.UTF8.GetString(Decryptor.Decrypt(siiPath));
-                return string.Join("\n", GameProfileScanner.ActiveModRegex.Matches(text)
-                    .Cast<Match>().Select(m => m.Value));
+                profile.Values = GameProfileScanner.ReadValues(profile.SiiPath, keys).ToString(Formatting.None);
+                return true;
             }
             catch (Exception ex)
             {
-                Log.Warn($"Could not read '{siiPath}'", ex);
-                return null;
+                Log.Warn($"Could not read '{profile.SiiPath}'", ex);
+                profile.ValuesKey = null;
+                return false;
             }
+        }
+
+        public static Dictionary<string, string> ParseConfig(TextReader reader)
+        {
+            var config = new Dictionary<string, string>();
+            string line;
+            while ((line = reader.ReadLine()) != null)
+            {
+                var match = ConfigLineRegex.Match(line);
+                if (match.Success)
+                    config[match.Groups[1].Value] = match.Groups[2].Value;
+            }
+            return config;
         }
     }
 }

@@ -1,15 +1,18 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
+using System.Reflection;
 using System.Runtime.InteropServices;
 using Funbit.Ets.Telemetry.Server.Helpers;
+using Newtonsoft.Json.Linq;
 using SCSSdkClient;
 using SCSSdkClient.Object;
 
 namespace Funbit.Ets.Telemetry.Server.Data
 {
     [StructLayout(LayoutKind.Sequential)]
-    public struct GpsSyncZone
+    public struct QuickSaveZone
     {
         public uint PressRequest;
         public uint PressAck;
@@ -19,13 +22,20 @@ namespace Funbit.Ets.Telemetry.Server.Data
 
     public class ScsTelemetryDataReader : IDisposable
     {
+        static readonly log4net.ILog Log = log4net.LogManager.GetLogger(
+            MethodBase.GetCurrentMethod().DeclaringType);
+
         const string ScsTelemetryMapName = "Local\\TSGPSTelemetry";
-        public const long GpsSyncOffset = 30720;
+        public const long QuickSaveOffset = 30720;
+        public const int QuickSavePluginRevision = 14;
 
         readonly SharedMemory _sharedMemory = new SharedMemory();
         readonly object _lock = new object();
         SCSTelemetry _sample;
         DateTime _sampledAt = DateTime.MinValue;
+        readonly Dictionary<string, (uint Counter, DateTime At)> _quickSaveCounters = new Dictionary<string, (uint, DateTime)>();
+        uint _awaitedAck;
+        uint _countAtRequest;
 
         static readonly Lazy<ScsTelemetryDataReader> _instance = new Lazy<ScsTelemetryDataReader>(() => new ScsTelemetryDataReader());
         public static ScsTelemetryDataReader Instance => _instance.Value;
@@ -37,8 +47,6 @@ namespace Funbit.Ets.Telemetry.Server.Data
         }
 
         public bool IsConnected => _sharedMemory.Hooked;
-
-        public static bool OnJob(SCSTelemetry scs) => scs.SpecialEventsValues.OnJob || scs.CarJobValues.OnJob;
 
         public SCSTelemetry Sample(TimeSpan maxAge)
         {
@@ -56,30 +64,84 @@ namespace Funbit.Ets.Telemetry.Server.Data
             }
         }
 
-        public GpsSyncZone ReadGpsSync()
+        QuickSaveV1 QuickSaveFor(AppRequest request, SCSTelemetry scs, string game)
         {
-            lock (_lock)
-                return _sharedMemory.Read<GpsSyncZone>(GpsSyncOffset);
-        }
-
-        public GpsSyncZone RequestQuickSave()
-        {
-            lock (_lock)
+            string device = request.DeviceId ?? "";
+            uint counter = request.QuickSave.Value;
+            var now = DateTime.UtcNow;
+            bool known = _quickSaveCounters.TryGetValue(device, out var last);
+            if (!known && _quickSaveCounters.Count >= 256)
             {
-                var zone = _sharedMemory.Read<GpsSyncZone>(GpsSyncOffset);
-                zone.PressRequest++;
-                _sharedMemory.Write(GpsSyncOffset, zone.PressRequest);
-                return zone;
+                foreach (var stale in _quickSaveCounters.Where(c => now - c.Value.At > TimeSpan.FromMinutes(1)).Select(c => c.Key).ToList())
+                    _quickSaveCounters.Remove(stale);
+                if (_quickSaveCounters.Count >= 256)
+                    _quickSaveCounters.Clear();
             }
+            _quickSaveCounters[device] = (counter, now);
+            if (scs?.SdkActive != true || scs.DllVersion < QuickSavePluginRevision)
+                return null;
+            var zone = _sharedMemory.Read<QuickSaveZone>(QuickSaveOffset);
+            if (known && counter != last.Counter && counter != 0)
+            {
+                zone.PressRequest++;
+                _sharedMemory.Write(QuickSaveOffset, zone.PressRequest);
+                _awaitedAck = zone.PressRequest;
+                _countAtRequest = zone.PressCount;
+                Log.InfoFormat("[{0}] Quick save {1} requested{2}", game, zone.PressRequest,
+                    zone.InputActive == 0 ? " (the game is not taking input from TruckSim GPS right now)" : "");
+            }
+            if (_awaitedAck != 0 && zone.PressAck == _awaitedAck)
+            {
+                Log.InfoFormat("[{0}] Quick save {1} {2}", game, _awaitedAck,
+                    zone.PressCount != _countAtRequest ? "pressed" : "not taken by the game");
+                _awaitedAck = 0;
+            }
+            return new QuickSaveV1
+            {
+                Counter = counter,
+                PressRequest = zone.PressRequest,
+                PressAck = zone.PressAck,
+                PressCount = zone.PressCount,
+                InputActive = zone.InputActive != 0
+            };
         }
 
-        public TelemetryV1 Read()
+        SaveV1 SaveFor(AppRequest request, SCSTelemetry scs, string profileDir, string game)
+        {
+            SaveWatcher.Asked(request, profileDir == null ? null : Path.Combine(profileDir, "save"));
+            return new SaveV1
+            {
+                Now = SaveWatcher.ToUnixMs(DateTime.UtcNow),
+                Profile = profileDir != null ? request.ProfileType + "/" + request.ProfileId : null,
+                QuickSave = QuickSaveFor(request, scs, game),
+                Read = SaveWatcher.ReadFor(request)
+            };
+        }
+
+        static JObject ConfigFor(AppRequest request, string profileDir)
+        {
+            var values = profileDir != null ? ProfileWatcher.ReadConfig(Path.Combine(profileDir, "config.cfg")) : null;
+            var config = new JObject();
+            foreach (var key in request.Config)
+                config[key] = values != null && values.TryGetValue(key, out var value) ? new JValue(value) : JValue.CreateNull();
+            return config;
+        }
+
+        public TelemetryV1 Read(AppRequest request = null)
         {
             lock (_lock)
             {
                 var scs = Sample(TimeSpan.Zero);
                 bool live = scs?.SdkActive == true;
+                string gameKey = scs?.Game == SCSGame.Ats ? "ats" : "ets2";
+                var profileDir = live && request?.ProfileId != null ? ProfileWatcher.ProfileDir(gameKey, request.ProfileType, request.ProfileId) : null;
                 var busJob = live ? MapBusJob(scs) : null;
+                if (request?.Log != null)
+                    GameLogFilter.Asked(request);
+                if (request?.Modules != null)
+                    GameModules.Asked(request);
+                if (request?.Log != null || request?.Modules != null)
+                    ProfileWatcher.Start();
 
                 var game = new GameV1
                 {
@@ -88,7 +150,7 @@ namespace Funbit.Ets.Telemetry.Server.Data
                     Time = scs?.CommonValues?.GameTime?.Date ?? DateTime.MinValue,
                     Paused = scs?.Paused ?? false,
                     Version = scs != null ? $"{scs.GameVersion.Major}.{scs.GameVersion.Minor}" : null,
-                    GameProductVersion = Ets2ProcessHelper.LastRunningGameProductVersion ?? TruckersMpWatcher.LoggedGameVersion,
+                    GameProductVersion = Ets2ProcessHelper.LastRunningGameProductVersion,
                     TelemetryPluginVersion = scs?.DllVersion.ToString(),
                     TimeScale = scs?.CommonValues?.Scale ?? 0f,
                     NextRestStopTime = scs?.CommonValues?.NextRestStopTime?.Date ?? DateTime.MinValue,
@@ -103,11 +165,6 @@ namespace Funbit.Ets.Telemetry.Server.Data
                 // Event flags are toggles that stay in shared memory from the last game session until the SDK is live.
                 var gameplay = MapGameplay(scs?.SdkActive == true ? scs : null);
 
-                var published = GpsTargetWatcher.Published;
-                var gps = scs?.SdkActive == true && published?.OnJob == OnJob(scs)
-                    ? published
-                    : null;
-
                 return new TelemetryV1
                 {
                     ServerVersion = CloudConfig.ProtocolVersion,
@@ -119,9 +176,11 @@ namespace Funbit.Ets.Telemetry.Server.Data
                     BusJob = busJob,
                     Navigation = nav,
                     Gameplay = gameplay,
-                    GpsRoute = gps?.Route,
-                    SelectedJob = gps?.SelectedJob,
-                    TruckersMp = TruckersMpBlockReader.Instance.ReadHeader()
+                    TruckersMp = TruckersMpBlockReader.Instance.ReadHeader(),
+                    Save = request?.QuickSave != null ? SaveFor(request, scs, profileDir, gameKey) : null,
+                    Config = request?.Config != null ? ConfigFor(request, profileDir) : null,
+                    Log = request?.Log != null ? GameLogFilter.LinesFor(request) : null,
+                    Modules = request?.Modules != null ? GameModules.For(request) : null
                 };
             }
         }

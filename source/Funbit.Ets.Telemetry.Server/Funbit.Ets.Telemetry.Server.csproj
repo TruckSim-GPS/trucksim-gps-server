@@ -131,13 +131,15 @@
     <Compile Include="Data\TelemetryV1.cs" />
     <Compile Include="Data\ProfileWatcher.cs" />
     <Compile Include="Data\TruckersMpBlockReader.cs" />
-    <Compile Include="Data\TruckersMpWatcher.cs" />
+    <Compile Include="Data\GameLogReader.cs" />
+    <Compile Include="Data\GameModules.cs" />
     <Compile Include="Data\GameProfileScanner.cs" />
     <Compile Include="Data\GameHomeResolver.cs" />
     <Compile Include="Data\SteamPersona.cs" />
-    <Compile Include="Data\GpsSyncPolicy.cs" />
-    <Compile Include="Data\GpsTargetWatcher.cs" />
-    <Compile Include="Data\SaveGpsParser.cs" />
+    <Compile Include="Data\AppRequest.cs" />
+    <Compile Include="Data\GameLogFilter.cs" />
+    <Compile Include="Data\SaveReader.cs" />
+    <Compile Include="Data\SaveWatcher.cs" />
     <Compile Include="Data\BusJobBlockReader.cs" />
     <!-- Vendored SIIDecryptSharp (see SiiDecrypt\LICENSE) -->
     <Compile Include="SiiDecrypt\BSII_Decoder.cs" />

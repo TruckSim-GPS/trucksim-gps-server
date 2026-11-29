@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using Funbit.Ets.Telemetry.Server.Data;
 using Funbit.Ets.Telemetry.Server.Helpers;
 using Newtonsoft.Json;
@@ -12,6 +13,12 @@ namespace Funbit.Ets.Telemetry.Server.Controllers
     /// </summary>
     public static class GameProfileEndpoints
     {
+        public class FilesRequest
+        {
+            public List<string> Mod { get; set; }
+            public List<string> Workshop { get; set; }
+        }
+
         public static bool IsValidGame(string game)
         {
             return game == "ets2" || game == "ats";
@@ -23,31 +30,14 @@ namespace Funbit.Ets.Telemetry.Server.Controllers
                 string.Equals(Ets2ProcessHelper.LastRunningGameName, game, StringComparison.OrdinalIgnoreCase);
         }
 
-        public static string GetStateJson(string game)
+        public static string GetStateJson(string game, List<SavePath> keys)
         {
-            var state = ProfileWatcher.GetState(game);
-            bool gameRunning = IsRunning(game);
-
-            object activeProfile = null;
-            if (gameRunning && state.ActiveProfileId != null)
-            {
-                activeProfile = new
-                {
-                    id = state.ActiveProfileId,
-                    name = GameProfileScanner.TryDecodeHexName(state.ActiveProfileId),
-                    type = state.ActiveProfileType,
-                };
-            }
-
-            var mp = TruckersMpWatcher.GetState(game);
-            bool mpActive = gameRunning && mp.Active;
+            ProfileWatcher.Asked(keys);
             return JsonConvert.SerializeObject(new
             {
-                gameRunning,
+                gameRunning = IsRunning(game),
                 game,
-                revision = state.Revision,
-                activeProfile,
-                truckersMp = new { active = mpActive, clientVersion = mpActive ? mp.ClientVersion : null },
+                revision = ProfileWatcher.GetRevision(game),
                 steamName = SteamPersona.GetName(),
             }, JsonHelper.RestSettings);
         }
@@ -58,15 +48,15 @@ namespace Funbit.Ets.Telemetry.Server.Controllers
             return JsonConvert.SerializeObject(new { game, profiles }, JsonHelper.RestSettings);
         }
 
-        public static string GetProfileModsJson(string game, string id, string type)
+        public static string GetProfileJson(string game, string id, string type, List<SavePath> keys)
         {
-            // TruckersMP ignores the profile's mod list and mounts its own selection.
-            var state = ProfileWatcher.GetState(game);
-            var mp = TruckersMpWatcher.GetState(game);
-            var mods = mp.Active && IsRunning(game) && id == state.ActiveProfileId && type == state.ActiveProfileType
-                ? GameProfileScanner.GetMountedMods(game, id, type, mp.MountedFiles)
-                : GameProfileScanner.GetProfileMods(game, id, type);
-            return JsonConvert.SerializeObject(mods, JsonHelper.RestSettings);
+            return JsonConvert.SerializeObject(GameProfileScanner.ReadProfile(game, id, type, keys), JsonHelper.RestSettings);
+        }
+
+        public static string GetFilesJson(string game, FilesRequest request)
+        {
+            var files = GameProfileScanner.DescribeFiles(game, request?.Mod ?? new List<string>(), request?.Workshop ?? new List<string>());
+            return JsonConvert.SerializeObject(files, JsonHelper.RestSettings);
         }
     }
 }

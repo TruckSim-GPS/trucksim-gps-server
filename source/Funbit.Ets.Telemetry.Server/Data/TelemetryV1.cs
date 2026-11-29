@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using Newtonsoft.Json.Linq;
 
 namespace Funbit.Ets.Telemetry.Server.Data
 {
@@ -15,9 +16,44 @@ namespace Funbit.Ets.Telemetry.Server.Data
         public BusJobV1 BusJob { get; set; }
         public NavigationV1 Navigation { get; set; }
         public GameplayV1 Gameplay { get; set; }
-        public GpsRouteV1 GpsRoute { get; set; }
-        public SelectedJobV1 SelectedJob { get; set; }
         public TruckersMpV1 TruckersMp { get; set; }
+        public SaveV1 Save { get; set; }
+        public JObject Config { get; set; }
+        public LogV1 Log { get; set; }
+        public JObject Modules { get; set; }
+    }
+
+    public class SaveV1
+    {
+        public long Now { get; set; }
+        public string Profile { get; set; }
+        public QuickSaveV1 QuickSave { get; set; }
+        public SaveReadV1 Read { get; set; }
+    }
+
+    public class QuickSaveV1
+    {
+        public uint Counter { get; set; }
+        public uint PressRequest { get; set; }
+        public uint PressAck { get; set; }
+        public uint PressCount { get; set; }
+        public bool InputActive { get; set; }
+    }
+
+    public class SaveReadV1
+    {
+        public int Id { get; set; }
+        public string Slot { get; set; }
+        public long Time { get; set; }
+        public JObject Values { get; set; }
+    }
+
+    public class LogV1
+    {
+        public int Session { get; set; }
+        public int Next { get; set; }
+        public List<string> Lines { get; set; }
+        public bool More { get; set; }
     }
 
     public class TruckersMpV1
@@ -227,31 +263,6 @@ namespace Funbit.Ets.Telemetry.Server.Data
         public uint Index { get; set; }
         public string Name { get; set; }
         public string Value { get; set; }
-    }
-
-    public class GpsRouteV1
-    {
-        public DateTime SavedAt { get; set; }
-        public List<GpsWaypointV1> Waypoints { get; set; }
-    }
-
-    public class GpsWaypointV1
-    {
-        public float X { get; set; }
-        public float Y { get; set; }
-        public float Z { get; set; }
-    }
-
-    public class SelectedJobV1
-    {
-        public string CargoId { get; set; }
-        public string SourceCityId { get; set; }
-        public string SourceCompanyId { get; set; }
-        public string DestinationCityId { get; set; }
-        public string DestinationCompanyId { get; set; }
-        public int PlannedDistanceKm { get; set; }
-        public int UnitCount { get; set; }
-        public string Market { get; set; }
     }
 
     public class NavigationV1

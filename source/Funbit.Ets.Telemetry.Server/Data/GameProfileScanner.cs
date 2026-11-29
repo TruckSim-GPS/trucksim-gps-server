@@ -8,57 +8,53 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.RegularExpressions;
 using Microsoft.Win32;
+using Newtonsoft.Json.Linq;
 using SIIDecryptSharp;
 
 namespace Funbit.Ets.Telemetry.Server.Data
 {
-    public class GameProfileInfo
+    public class ProfileFolder
     {
         public string Id { get; set; }
         public string Name { get; set; }
         public string Type { get; set; }
+        public string SiiPath { get; set; }
+        public string ConfigLocalPath { get; set; }
     }
 
-    public class GameProfileMod
-    {
-        public string Package { get; set; }
-        public string DisplayName { get; set; }
-        public string Source { get; set; }
-        public long? WorkshopId { get; set; }
-        public bool FileFound { get; set; }
-        public long? FileSize { get; set; }
-        public string Fingerprint { get; set; }
-    }
-
-    public class GameProfileMods
+    public class ProfileListing
     {
         public string Id { get; set; }
         public string Name { get; set; }
         public string Type { get; set; }
-        public string MapPath { get; set; }
-        public List<GameProfileMod> Mods { get; set; }
+        public long? ProfileSiiWritten { get; set; }
+        public long? ConfigLocalCfgWritten { get; set; }
+    }
+
+    public class ProfileValues
+    {
+        public string Id { get; set; }
+        public string Name { get; set; }
+        public string Type { get; set; }
+        public JObject Values { get; set; }
         public string Error { get; set; }
     }
 
     /// <summary>
-    /// Reads ETS2/ATS profiles from disk: local profiles under the game's Documents folder
-    /// and Steam Cloud profiles under Steam userdata. Profile folder names are the
-    /// hex-encoded profile name; profile.sii holds the active mod list.
+    /// Reads ETS2/ATS profiles from disk: local profiles under the game's Documents folder, Steam Cloud profiles under
+    /// Steam userdata with their config_local.cfg under Documents. Profile folder names are the hex-encoded profile name.
     /// </summary>
     public static class GameProfileScanner
     {
         static readonly log4net.ILog Log = log4net.LogManager.GetLogger(
             MethodBase.GetCurrentMethod().DeclaringType);
 
+        const string ProfileSii = "profile.sii";
+        const string ConfigLocal = "config_local.cfg";
+        const int MaxFiles = 4096;
+
         static readonly ConcurrentDictionary<string, Tuple<long, DateTime, string>> FingerprintCache =
             new ConcurrentDictionary<string, Tuple<long, DateTime, string>>();
-
-        internal static readonly Regex ActiveModRegex = new Regex(
-            "active_mods\\[\\d+\\]:\\s*\"([^|\"]*)\\|?([^\"]*)\"", RegexOptions.Compiled);
-        static readonly Regex MapPathRegex = new Regex(
-            "map_path:\\s*\"([^\"]*)\"", RegexOptions.Compiled);
-        static readonly Regex WorkshopPackageRegex = new Regex(
-            "^mod_workshop_package\\.([0-9A-Fa-f]+)$", RegexOptions.Compiled);
 
         public static string GetDocumentsRoot(string game)
         {
@@ -82,7 +78,7 @@ namespace Funbit.Ets.Telemetry.Server.Data
             }
         }
 
-        internal static IEnumerable<string> GetSteamProfileRoots(string game)
+        public static IEnumerable<string> GetSteamProfileRoots(string game)
         {
             string steamRoot = GetSteamRoot();
             if (steamRoot == null)
@@ -98,209 +94,151 @@ namespace Funbit.Ets.Telemetry.Server.Data
             }
         }
 
-        public static List<GameProfileInfo> GetProfiles(string game)
+        public static List<ProfileFolder> ScanProfiles(string game, IReadOnlyCollection<string> steamRoots)
         {
-            var result = new List<GameProfileInfo>();
+            var result = new List<ProfileFolder>();
+            string documents = GetDocumentsRoot(game);
+            foreach (var dir in Subfolders(Path.Combine(documents, "profiles")))
+                Add(result, "local", Path.GetFileName(dir), Existing(dir, ProfileSii), Existing(dir, ConfigLocal));
 
-            string localRoot = Path.Combine(GetDocumentsRoot(game), "profiles");
-            if (Directory.Exists(localRoot))
-                AddProfiles(result, localRoot, "local");
-            int localCount = result.Count;
-
-            foreach (var steamRoot in GetSteamProfileRoots(game))
-                AddProfiles(result, steamRoot, "steam");
-
-            Log.InfoFormat("[{0}] Profiles found: {1} local, {2} steam (documents: {3}; steam: {4})",
-                game, localCount, result.Count - localCount, GetDocumentsRoot(game),
-                GetSteamRoot() ?? "not found");
+            var steamIds = Subfolders(Path.Combine(documents, "steam_profiles"))
+                .Concat(steamRoots.SelectMany(Subfolders))
+                .Select(Path.GetFileName)
+                .Distinct(StringComparer.OrdinalIgnoreCase);
+            foreach (var id in steamIds)
+                Add(result, "steam", id,
+                    steamRoots.Select(root => Existing(Path.Combine(root, id), ProfileSii)).FirstOrDefault(p => p != null),
+                    Existing(Path.Combine(documents, "steam_profiles", id), ConfigLocal));
             return result;
         }
 
-        static void AddProfiles(List<GameProfileInfo> result, string root, string type)
+        static void Add(List<ProfileFolder> result, string type, string id, string sii, string configLocal)
         {
-            foreach (var dir in Directory.GetDirectories(root))
-            {
-                if (!File.Exists(Path.Combine(dir, "profile.sii")))
-                    continue;
-                string id = Path.GetFileName(dir);
-                string name = TryDecodeHexName(id);
-                if (name == null || result.Any(p => p.Id == id && p.Type == type))
-                    continue;
-                result.Add(new GameProfileInfo { Id = id, Name = name, Type = type });
-            }
+            string name = TryDecodeHexName(id);
+            if (name == null || (sii == null && configLocal == null))
+                return;
+            result.Add(new ProfileFolder { Id = id, Name = name, Type = type, SiiPath = sii, ConfigLocalPath = configLocal });
         }
 
-        public static GameProfileMods GetProfileMods(string game, string id, string type)
-        {
-            var result = new GameProfileMods
-            {
-                Id = id,
-                Name = TryDecodeHexName(id) ?? id,
-                Type = type,
-                Mods = new List<GameProfileMod>()
-            };
+        static IEnumerable<string> Subfolders(string root) =>
+            Directory.Exists(root) ? Directory.GetDirectories(root) : Enumerable.Empty<string>();
 
-            string profilePath = ResolveProfileSiiPath(game, id, type);
-            if (profilePath == null)
+        static string Existing(string dir, string file)
+        {
+            string path = Path.Combine(dir, file);
+            return File.Exists(path) ? path : null;
+        }
+
+        public static long? WrittenAt(string path) =>
+            path != null && File.Exists(path) ? SaveWatcher.ToUnixMs(File.GetLastWriteTimeUtc(path)) : (long?)null;
+
+        public static List<ProfileListing> GetProfiles(string game)
+        {
+            var roots = GetSteamProfileRoots(game).ToList();
+            var profiles = ScanProfiles(game, roots).Select(p => new ProfileListing
             {
-                Log.WarnFormat("[{0}] profile.sii not found for {1} profile '{2}' (id {3})",
-                    game, type, result.Name, id);
+                Id = p.Id,
+                Name = p.Name,
+                Type = p.Type,
+                ProfileSiiWritten = WrittenAt(p.SiiPath),
+                ConfigLocalCfgWritten = WrittenAt(p.ConfigLocalPath)
+            }).ToList();
+            Log.InfoFormat("[{0}] Profiles found: {1} local, {2} steam (documents: {3}; steam: {4})",
+                game, profiles.Count(p => p.Type == "local"), profiles.Count(p => p.Type == "steam"), GetDocumentsRoot(game),
+                GetSteamRoot() ?? "not found");
+            return profiles;
+        }
+
+        public static string ResolveProfileSiiPath(string game, string id, string type)
+        {
+            if (type == "local")
+                return Existing(Path.Combine(GetDocumentsRoot(game), "profiles", id), ProfileSii);
+            return GetSteamProfileRoots(game).Select(root => Existing(Path.Combine(root, id), ProfileSii)).FirstOrDefault(p => p != null);
+        }
+
+        public static ProfileValues ReadProfile(string game, string id, string type, IReadOnlyCollection<SavePath> paths)
+        {
+            var result = new ProfileValues { Id = id, Name = TryDecodeHexName(id) ?? id, Type = type };
+            string path = ResolveProfileSiiPath(game, id, type);
+            if (path == null)
+            {
+                Log.WarnFormat("[{0}] profile.sii not found for {1} profile '{2}' (id {3})", game, type, result.Name, id);
                 result.Error = "profile_sii_missing";
                 return result;
             }
-
-            string text;
             try
             {
-                text = Encoding.UTF8.GetString(Decryptor.Decrypt(profilePath));
+                result.Values = ReadValues(path, paths);
             }
             catch (Exception ex)
             {
-                Log.Warn($"[{game}] Could not decrypt '{profilePath}'", ex);
-                result.Error = "decrypt_failed";
-                return result;
+                Log.Warn($"[{game}] Could not read '{path}'", ex);
+                result.Error = "read_failed";
             }
-
-            var modMatches = ActiveModRegex.Matches(text);
-            if (modMatches.Count == 0 && !text.Contains("active_mods"))
-            {
-                Log.WarnFormat("[{0}] No active_mods in '{1}' ({2} chars decoded); profile format " +
-                               "may have changed", game, profilePath, text.Length);
-                result.Error = "parse_failed";
-                return result;
-            }
-
-            var mapPathMatch = MapPathRegex.Match(text);
-            if (mapPathMatch.Success)
-                result.MapPath = DecodeSiiEscapes(mapPathMatch.Groups[1].Value);
-
-            // profile.sii stores active_mods[] bottom-up: index 0 is the BOTTOM of the
-            // in-game Mod Manager, the last entry its top = highest priority. Serve
-            // top-first so the wire order is the priority order consumers act on.
-            for (int i = modMatches.Count - 1; i >= 0; i--)
-            {
-                string package = DecodeSiiEscapes(modMatches[i].Groups[1].Value);
-                string displayName = DecodeSiiEscapes(modMatches[i].Groups[2].Value);
-                result.Mods.Add(DescribeMod(game, package, displayName));
-            }
-
-            LogModInventory(game, result);
             return result;
         }
 
-        // Later mounts take priority in the game, so serve them first like the profile list.
-        internal static GameProfileMods GetMountedMods(string game, string id, string type, IEnumerable<string> files)
+        public static JObject ReadValues(string siiPath, IReadOnlyCollection<SavePath> paths)
         {
-            var result = new GameProfileMods
-            {
-                Id = id,
-                Name = TryDecodeHexName(id) ?? id,
-                Type = type,
-                Mods = files.Reverse().Select(f => DescribeMod(game, Path.GetFileNameWithoutExtension(f), "")).ToList()
-            };
-            LogModInventory(game, result);
-            return result;
+            using (var reader = new StreamReader(new MemoryStream(Decryptor.Decrypt(siiPath)), Encoding.UTF8))
+                return SaveReader.Read(reader, paths);
         }
 
-        static void LogModInventory(string game, GameProfileMods result)
+        /// <summary>What exists among the entries the app names in the game's mod folder and among its Steam Workshop items.</summary>
+        public static JObject DescribeFiles(string game, IEnumerable<string> modEntries, IEnumerable<string> workshopItems)
         {
-            Log.InfoFormat("[{0}] Profile '{1}' ({2}): {3} mods, {4} missing, {5} fingerprinted, map_path '{6}'",
-                game, result.Name, result.Type, result.Mods.Count,
-                result.Mods.Count(m => !m.FileFound), result.Mods.Count(m => m.Fingerprint != null),
-                result.MapPath ?? "");
-
-            for (int i = 0; i < result.Mods.Count; i++)
-            {
-                var mod = result.Mods[i];
-                Log.InfoFormat("  {0,2}. {1,-40} {2,-8} {3,-7} {4,10} {5}", i + 1, mod.Package,
-                    mod.Source, mod.FileFound ? "found" : "MISSING",
-                    mod.FileSize.HasValue ? $"{mod.FileSize.Value / 1048576.0:F1} MB" : "-",
-                    mod.Fingerprint == null ? "-" : mod.Fingerprint.Substring(0, 8));
-            }
-        }
-
-        static string ResolveProfileSiiPath(string game, string id, string type)
-        {
-            if (type == "local")
-            {
-                string path = Path.Combine(GetDocumentsRoot(game), "profiles", id, "profile.sii");
-                return File.Exists(path) ? path : null;
-            }
-            foreach (var steamRoot in GetSteamProfileRoots(game))
-            {
-                string path = Path.Combine(steamRoot, id, "profile.sii");
-                if (File.Exists(path))
-                    return path;
-            }
-            return null;
-        }
-
-        static GameProfileMod DescribeMod(string game, string package, string displayName)
-        {
-            var mod = new GameProfileMod
-            {
-                Package = package,
-                DisplayName = displayName
-            };
-
-            var workshopMatch = WorkshopPackageRegex.Match(package);
-            if (workshopMatch.Success)
-            {
-                mod.Source = "workshop";
-                mod.WorkshopId = Convert.ToInt64(workshopMatch.Groups[1].Value, 16);
-                mod.FileFound = FindWorkshopContentDir(game, mod.WorkshopId.Value) != null;
-                return mod;
-            }
-
-            mod.Source = "local";
-            // The package name comes from the profile and ends up in a path, so it may
-            // only ever be a plain file name.
-            if (package.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0 ||
-                package == "." || package == "..")
-            {
-                return mod;
-            }
-
             string modRoot = Path.Combine(GetDocumentsRoot(game), "mod");
-            string filePath = Path.Combine(modRoot, package + ".scs");
-            if (File.Exists(filePath))
+            var mods = new JObject();
+            int asked = 0;
+            foreach (var name in modEntries.Where(IsPlainName).Distinct().Take(MaxFiles))
             {
-                mod.FileFound = true;
+                asked++;
+                string path = Path.Combine(modRoot, name);
+                if (Directory.Exists(path))
+                {
+                    mods[name] = new JObject { ["dir"] = true };
+                    continue;
+                }
+                if (!File.Exists(path))
+                    continue;
+                var file = new JObject { ["dir"] = false };
                 try
                 {
-                    long fileSize;
-                    mod.Fingerprint = GetFingerprint(filePath, out fileSize);
-                    mod.FileSize = fileSize;
+                    file["fingerprint"] = GetFingerprint(path, out long size);
+                    file["size"] = size;
                 }
                 catch (Exception ex)
                 {
-                    // A file the game is holding must not fail the whole mod list.
-                    Log.Warn($"[{game}] Could not fingerprint '{filePath}'", ex);
+                    Log.Warn($"[{game}] Could not fingerprint '{path}'", ex);
                 }
+                mods[name] = file;
             }
-            else if (Directory.Exists(Path.Combine(modRoot, package)))
+
+            var items = new JObject();
+            var ids = workshopItems.Where(i => ulong.TryParse(i, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out _)).Distinct().Take(MaxFiles).ToList();
+            if (ids.Count > 0)
             {
-                // Unpacked mods are folders; there is no single file to fingerprint.
-                mod.FileFound = true;
+                string steamRoot = GetSteamRoot();
+                var contentRoots = steamRoot == null
+                    ? new List<string>()
+                    : GetSteamLibraryPaths(steamRoot).Select(l => Path.Combine(l, "steamapps", "workshop", "content", GetSteamAppId(game))).ToList();
+                foreach (var id in ids)
+                    if (contentRoots.Any(root => Directory.Exists(Path.Combine(root, id))))
+                        items[id] = new JObject { ["dir"] = true };
             }
-            return mod;
+
+            Log.InfoFormat("[{0}] Mod folder: {1} of {2} entries found; workshop: {3} of {4} items found",
+                game, mods.Count, asked, items.Count, ids.Count);
+            foreach (var entry in mods.Properties())
+                Log.InfoFormat("  {0,-48} {1,10} {2}", entry.Name,
+                    entry.Value["size"] != null ? $"{(long)entry.Value["size"] / 1048576.0:F1} MB" : (bool)entry.Value["dir"] ? "folder" : "-",
+                    entry.Value["fingerprint"] != null ? ((string)entry.Value["fingerprint"]).Substring(0, 8) : "-");
+            return new JObject { ["mod"] = mods, ["workshop"] = items };
         }
 
-        static string FindWorkshopContentDir(string game, long workshopId)
-        {
-            string steamRoot = GetSteamRoot();
-            if (steamRoot == null)
-                return null;
-            string appId = GetSteamAppId(game);
-            foreach (var library in GetSteamLibraryPaths(steamRoot))
-            {
-                string dir = Path.Combine(library, "steamapps", "workshop", "content", appId,
-                    workshopId.ToString());
-                if (Directory.Exists(dir))
-                    return dir;
-            }
-            return null;
-        }
+        static bool IsPlainName(string name) =>
+            !string.IsNullOrEmpty(name) && name.Length <= 255 && name != "." && name != ".." &&
+            name.IndexOfAny(Path.GetInvalidFileNameChars()) < 0;
 
         static IEnumerable<string> GetSteamLibraryPaths(string steamRoot)
         {
@@ -323,12 +261,10 @@ namespace Funbit.Ets.Telemetry.Server.Data
         }
 
         /// <summary>
-        /// Content-derived mod file identity that survives file renames: a SHA-256 over the
-        /// first and last mebibyte plus the file length. Cheap enough to compute on demand.
-        /// The size is taken from the opened stream so symlinked mod files report the
-        /// target's size instead of the link's.
+        /// Content-derived file identity that survives renames: a SHA-256 over the first and last mebibyte plus the
+        /// file length. The size comes from the opened stream so a symlink reports its target's size.
         /// </summary>
-        static string GetFingerprint(string filePath, out long fileSize)
+        public static string GetFingerprint(string filePath, out long fileSize)
         {
             DateTime lastWrite = File.GetLastWriteTimeUtc(filePath);
             Tuple<long, DateTime, string> cached;
@@ -374,33 +310,6 @@ namespace Funbit.Ets.Telemetry.Server.Data
                     throw new EndOfStreamException();
                 total += read;
             }
-        }
-
-        // profile.sii escapes non-ASCII as \xNN per UTF-8 byte: "ME Paran\xc3\xa1" is the file
-        // "ME Paraná.scs". Runs before DescribeMod's guard, so escaped separators are still caught.
-        static string DecodeSiiEscapes(string value)
-        {
-            if (value.IndexOf("\\x", StringComparison.Ordinal) < 0)
-                return value;
-
-            var source = Encoding.UTF8.GetBytes(value);
-            var bytes = new List<byte>(source.Length);
-            for (int i = 0; i < source.Length; i++)
-            {
-                if (source[i] == '\\' && i + 3 < source.Length && source[i + 1] == 'x')
-                {
-                    int high = HexDigit((char)source[i + 2]);
-                    int low = HexDigit((char)source[i + 3]);
-                    if (high >= 0 && low >= 0)
-                    {
-                        bytes.Add((byte)((high << 4) | low));
-                        i += 3;
-                        continue;
-                    }
-                }
-                bytes.Add(source[i]);
-            }
-            return Encoding.UTF8.GetString(bytes.ToArray());
         }
 
         /// <summary>

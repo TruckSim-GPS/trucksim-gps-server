@@ -24,7 +24,7 @@ namespace Funbit.Ets.Telemetry.Server.Controllers
         static readonly bool UseTestTelemetryData = Convert.ToBoolean(
             ConfigurationManager.AppSettings["UseEts2TestTelemetryData"]);
 
-        public static string GetEts2TelemetryJson()
+        public static string GetEts2TelemetryJson(AppRequest request = null)
         {
             if (UseTestTelemetryData)
             {
@@ -37,7 +37,7 @@ namespace Funbit.Ets.Telemetry.Server.Controllers
                     return reader.ReadToEnd();
             }
 
-            var v1 = ScsTelemetryDataReader.Instance.Read();
+            var v1 = ScsTelemetryDataReader.Instance.Read(request);
             return JsonConvert.SerializeObject(v1, JsonHelper.RestSettings);
         }
 

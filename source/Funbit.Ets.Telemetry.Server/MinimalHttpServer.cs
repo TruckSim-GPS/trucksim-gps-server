@@ -41,6 +41,7 @@ namespace Funbit.Ets.Telemetry.Server
         // pressure from a malformed or hostile Content-Length.
         const int MaxBodyBytes = 64 * 1024;
         const int MaxVoiceBodyBytes = 4 * 1024 * 1024;
+        const int MaxFilesBodyBytes = 512 * 1024;
         const string VoicePathPrefix = "/api/voice/";
 
         public MinimalHttpServer(int port, PairingSessionService pairing, LinkedDeviceStore devices, VoiceEndpoints voice, PresenceClient presence)
@@ -83,7 +84,8 @@ namespace Funbit.Ets.Telemetry.Server
                     Log.Info("  - POST /api/ets2/telemetry  (Telemetry JSON)");
                     Log.Info("  - GET  /api/game/state        (Active profile state)");
                     Log.Info("  - GET  /api/game/profiles     (Game profile list)");
-                    Log.Info("  - GET  /api/game/profile-mods (Profile mod list)");
+                    Log.Info("  - GET  /api/game/profile      (Profile values)");
+                    Log.Info("  - POST /api/game/files        (Mod folder and workshop entries)");
                     Log.Info("  - GET  /api/pair/hello        (PC identity for pairing)");
                     Log.Info("  - POST /api/pair/complete     (QR/code pairing completion)");
                     Log.Info("  - POST /api/pair/complete-lan (Manual-IP pairing completion)");
@@ -274,7 +276,8 @@ namespace Funbit.Ets.Telemetry.Server
             int contentLength = GetContentLength(headers);
             if (contentLength > 0)
             {
-                int maxBody = requestLine[1].StartsWith(VoicePathPrefix, StringComparison.Ordinal) ? MaxVoiceBodyBytes : MaxBodyBytes;
+                int maxBody = requestLine[1].StartsWith(VoicePathPrefix, StringComparison.Ordinal) ? MaxVoiceBodyBytes
+                    : requestLine[1].StartsWith("/api/game/files", StringComparison.Ordinal) ? MaxFilesBodyBytes : MaxBodyBytes;
                 if (contentLength > maxBody)
                 {
                     Log.WarnFormat("Request body Content-Length {0} exceeds cap {1}; rejecting", contentLength, maxBody);
@@ -385,8 +388,8 @@ namespace Funbit.Ets.Telemetry.Server
             if (path == "/")
                 response = HandleStatusPage(request);
             else if (path == TelemetryEndpoints.TelemetryApiUriPath)
-                response = HandleTelemetryRequest(request);
-            else if (path == "/api/game/state" || path == "/api/game/profiles" || path == "/api/game/profile-mods")
+                response = HandleTelemetryRequest(request, deviceId);
+            else if (path == "/api/game/state" || path == "/api/game/profiles" || path == "/api/game/profile" || path == "/api/game/files")
                 response = HandleGameProfileRequest(request, path, query);
             else if (path == "/api/truckersmp/players") response = HandleTruckersMpPlayers(request);
             else if (path == "/api/pair/hello") response = HandlePairHello(request);
@@ -436,13 +439,14 @@ namespace Funbit.Ets.Telemetry.Server
             };
         }
 
-        private HttpResponse HandleTelemetryRequest(HttpRequest request)
+        private HttpResponse HandleTelemetryRequest(HttpRequest request, string deviceId)
         {
             if (request.Method != "GET" && request.Method != "POST") return MethodNotAllowed();
 
             try
             {
-                var telemetryJson = TelemetryEndpoints.GetEts2TelemetryJson();
+                var appRequest = AppRequest.From(deviceId, name => HeaderValue(request.Headers, name));
+                var telemetryJson = TelemetryEndpoints.GetEts2TelemetryJson(appRequest);
                 return new HttpResponse
                 {
                     StatusCode = 200,
@@ -478,16 +482,8 @@ namespace Funbit.Ets.Telemetry.Server
 
         private HttpResponse HandleGameProfileRequest(HttpRequest request, string path, Dictionary<string, string> query)
         {
-            if (request.Method != "GET")
-            {
-                return new HttpResponse
-                {
-                    StatusCode = 405,
-                    StatusText = "Method Not Allowed",
-                    ContentType = "text/plain",
-                    Body = "Method Not Allowed"
-                };
-            }
+            if (request.Method != (path == "/api/game/files" ? "POST" : "GET"))
+                return MethodNotAllowed();
 
             // Profile data is more identifying than telemetry, so only accept requests
             // addressed by address: a browser doing DNS rebinding sends its own hostname.
@@ -517,14 +513,19 @@ namespace Funbit.Ets.Telemetry.Server
 
             try
             {
+                var keys = SavePath.ParseList(HeaderValue(request.Headers, AppRequest.ProfileKeysHeader));
                 string json;
                 if (path == "/api/game/state")
                 {
-                    json = GameProfileEndpoints.GetStateJson(game);
+                    json = GameProfileEndpoints.GetStateJson(game, keys);
                 }
                 else if (path == "/api/game/profiles")
                 {
                     json = GameProfileEndpoints.GetProfilesJson(game);
+                }
+                else if (path == "/api/game/files")
+                {
+                    json = GameProfileEndpoints.GetFilesJson(game, TryDeserializeBody<GameProfileEndpoints.FilesRequest>(request));
                 }
                 else
                 {
@@ -533,17 +534,17 @@ namespace Funbit.Ets.Telemetry.Server
                     query.TryGetValue("type", out type);
                     // The id must be a hex-encoded profile name; anything else could act as a path fragment.
                     if (string.IsNullOrEmpty(id) || GameProfileScanner.TryDecodeHexName(id) == null ||
-                        (type != "local" && type != "steam"))
+                        (type != "local" && type != "steam") || keys.Count == 0)
                     {
                         return new HttpResponse
                         {
                             StatusCode = 400,
                             StatusText = "Bad Request",
                             ContentType = "text/plain",
-                            Body = "Missing or invalid 'id'/'type' parameters"
+                            Body = "Missing or invalid 'id'/'type' parameters or keys"
                         };
                     }
-                    json = GameProfileEndpoints.GetProfileModsJson(game, id, type);
+                    json = GameProfileEndpoints.GetProfileJson(game, id, type, keys);
                 }
 
                 return new HttpResponse
@@ -575,7 +576,6 @@ namespace Funbit.Ets.Telemetry.Server
         const string PairOffer = "offer";
         const string PairNew = "new";
         const string PairRemoved = "removed";
-        const string GameRouteHeader = "X-TSGPS-Game-Route";
 
         void TrackDevice(HttpRequest request, string deviceId, string path, HttpResponse response)
         {
@@ -584,9 +584,7 @@ namespace Funbit.Ets.Telemetry.Server
             var known = _devices.Get(deviceId);
             bool linked = known?.DeviceKey != null;
             string method = viaRelay ? ConnectionMethod.Relay : linked ? ConnectionMethod.Direct : ConnectionMethod.Manual;
-            var device = _devices.Touch(deviceId, deviceName, method);
-            if (path == TelemetryEndpoints.TelemetryApiUriPath)
-                _devices.SetWantsGameRoute(device, HeaderValue(request.Headers, GameRouteHeader) == "1");
+            _devices.Touch(deviceId, deviceName, method);
             if (!linked && !viaRelay)
                 response.ExtraHeaders[PairHeader] = PairOffer;
         }
