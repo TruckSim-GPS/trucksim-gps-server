@@ -310,6 +310,8 @@ garage : _nameless.11 {
             Check((string)failed["slot"] == "autosave" && (long)failed["time"] == 1795946400000 && (string)failed["error"] == "InvalidDataException"
                   && ((JObject)failed).Count == 3, "failedRead block, the exception type only: " + failed.ToString(Formatting.None));
             Check((int)json["serverVersion"] == 8, "protocol version 8");
+            var appVersion = typeof(TelemetryV1).Assembly.GetName().Version;
+            Check((string)json["serverAppVersion"] == $"{appVersion.Major}.{appVersion.Minor}.{appVersion.Build}", "app version: " + json["serverAppVersion"]);
         }
     }
 }

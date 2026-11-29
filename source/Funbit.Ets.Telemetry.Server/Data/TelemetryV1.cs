@@ -8,6 +8,7 @@ namespace Funbit.Ets.Telemetry.Server.Data
     public class TelemetryV1
     {
         public int ServerVersion { get; set; } = Helpers.CloudConfig.ProtocolVersion;
+        public string ServerAppVersion { get; set; } = AppVersion;
         public GameV1 Game { get; set; }
         public TruckV1 Truck { get; set; }
         public List<TrailerV1> Trailers { get; set; }
@@ -23,6 +24,8 @@ namespace Funbit.Ets.Telemetry.Server.Data
         public JObject Modules { get; set; }
         public Dictionary<string, FileLinesV1> Files { get; set; }
         public EventsV1 Events { get; set; }
+
+        static readonly string AppVersion = typeof(TelemetryV1).Assembly.GetName().Version.ToString(3);
     }
 
     public class EventsV1
