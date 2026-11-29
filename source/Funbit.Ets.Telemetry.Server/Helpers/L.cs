@@ -27,7 +27,12 @@ namespace Funbit.Ets.Telemetry.Server.Helpers
             { "pt-BR", "Português (Brasil)" },
             { "ro", "Română" },
             { "ru", "Русский" },
-            { "tr", "Türkçe" }
+            { "tr", "Türkçe" },
+            { "hu", "Magyar" },
+            { "ko", "한국어" },
+            { "zh-Hant", "繁體中文" },
+            { "ja", "日本語" },
+            { "uk", "Українська" }
         };
 
         static readonly Dictionary<string, string> English = LoadTable(Source);
@@ -54,12 +59,20 @@ namespace Funbit.Ets.Telemetry.Server.Helpers
 
         static string Detect()
         {
-            var culture = CultureInfo.CurrentUICulture.Name;
             var available = Available;
-            if (available.Contains(culture))
-                return culture;
-            string prefix = culture.Split('-')[0];
-            return available.FirstOrDefault(c => c.Split('-')[0] == prefix) ?? Source;
+            // The culture or one of its parents: zh-TW and zh-HK reach zh-Hant, zh-CN reaches only zh-Hans.
+            for (var culture = CultureInfo.CurrentUICulture; culture.Name != ""; culture = culture.Parent)
+                if (available.Contains(culture.Name))
+                    return culture.Name;
+            // Else a table of the same language, unless it is written in another script (Traditional Chinese for zh-CN).
+            string prefix = CultureInfo.CurrentUICulture.Name.Split('-')[0];
+            return available.FirstOrDefault(c => c.Split('-')[0] == prefix && !IsScript(c)) ?? Source;
+        }
+
+        static bool IsScript(string code)
+        {
+            var parts = code.Split('-');
+            return parts.Length > 1 && parts[1].Length == 4;
         }
 
         public static string Get(string key)
