@@ -13,6 +13,23 @@ namespace SIIDecryptSharp
         public Dictionary<uint, string>[] Ordinals;
     }
 
+    public class BSII_UnknownType
+    {
+        public uint Type;
+        public string Unit;
+        public string Field;
+        public string ReadAs;
+    }
+
+    public class BSII_DecodeReport
+    {
+        public readonly List<BSII_UnknownType> UnknownTypes = new List<BSII_UnknownType>();
+        public int SkippedBytes;
+        public int SkippedSpans;
+
+        public bool Clean => UnknownTypes.Count == 0 && SkippedSpans == 0;
+    }
+
     internal class BSII_LaidOutBlock
     {
         public BSII_StructDef Def;
@@ -63,18 +80,36 @@ namespace SIIDecryptSharp
 
         public void Read()
         {
-            int known, skipped, spans;
+            int known;
             do
             {
                 known = shapes.Count;
                 Blocks.Clear();
                 alts = new List<Hyp> { Hyp.Empty };
                 partial = false;
-                ReadPass(out skipped, out spans);
+                ReadPass(out skippedBytes, out skippedSpans);
             }
-            while ((spans > 0 || partial) && shapes.Count > known);
-            if (spans > 0)
-                Notes.Add($"BSII: skipped {skipped} bytes in {spans} places");
+            while ((skippedSpans > 0 || partial) && shapes.Count > known);
+            if (skippedSpans > 0)
+                Notes.Add($"BSII: skipped {skippedBytes} bytes in {skippedSpans} places");
+        }
+
+        int skippedBytes, skippedSpans;
+
+        public BSII_DecodeReport Report()
+        {
+            var report = new BSII_DecodeReport { SkippedBytes = skippedBytes, SkippedSpans = skippedSpans };
+            var seen = new HashSet<uint>();
+            foreach (var def in defs.Values)
+                for (int i = 0; i < def.Types.Length; i++)
+                {
+                    uint t = def.Types[i];
+                    if (Known.ContainsKey(t) || !seen.Add(t)) continue;
+                    int s = resolved[t & 0xFF];
+                    report.UnknownTypes.Add(new BSII_UnknownType { Type = t, Unit = def.Name, Field = def.Names[i], ReadAs = s == 0 ? null : Describe(s) });
+                }
+            report.UnknownTypes.Sort((a, b) => a.Type.CompareTo(b.Type));
+            return report;
         }
 
         bool partial;

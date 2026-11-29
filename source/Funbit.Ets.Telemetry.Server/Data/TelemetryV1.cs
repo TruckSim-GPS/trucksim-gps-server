@@ -49,6 +49,7 @@ namespace Funbit.Ets.Telemetry.Server.Data
         public string Profile { get; set; }
         public QuickSaveV1 QuickSave { get; set; }
         public SaveReadV1 Read { get; set; }
+        public SaveFailedReadV1 FailedRead { get; set; }
     }
 
     public class QuickSaveV1
@@ -66,6 +67,29 @@ namespace Funbit.Ets.Telemetry.Server.Data
         public string Slot { get; set; }
         public long Time { get; set; }
         public JObject Values { get; set; }
+        public SaveDecodeV1 Decode { get; set; }
+    }
+
+    public class SaveDecodeV1
+    {
+        public List<SaveUnknownTypeV1> UnknownTypes { get; set; }
+        public int SkippedBytes { get; set; }
+        public int SkippedSpans { get; set; }
+    }
+
+    public class SaveUnknownTypeV1
+    {
+        public string Type { get; set; }
+        public string Unit { get; set; }
+        public string Field { get; set; }
+        public string ReadAs { get; set; }
+    }
+
+    public class SaveFailedReadV1
+    {
+        public string Slot { get; set; }
+        public long Time { get; set; }
+        public string Error { get; set; }
     }
 
     public class LogV1

@@ -149,7 +149,9 @@ namespace SIIDecryptSharp
     public class BSII_Decoder
     {
 
-        public static byte[] Decode(ref byte[] bytes)
+        public static byte[] Decode(ref byte[] bytes) => Decode(ref bytes, out _);
+
+        public static byte[] Decode(ref byte[] bytes, out BSII_DecodeReport report)
         {
             int streamPos = 0;
 
@@ -164,6 +166,7 @@ namespace SIIDecryptSharp
             
             var layout = new BSII_Layout(bytes, fileData.Header.Version);
             layout.Read();
+            report = layout.Report();
             foreach (var block in layout.Blocks)
             {
                 var blockData = new BSII_StructureBlock();

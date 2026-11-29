@@ -42,6 +42,7 @@ namespace Funbit.Ets.Telemetry.Server.Data
             public DateTime WrittenAt;
             public string PathsKey;
             public JObject Values;
+            public BSII_DecodeReport Decode;
             public Exception Error;
             public long Milliseconds;
         }
@@ -51,6 +52,7 @@ namespace Funbit.Ets.Telemetry.Server.Data
         static int _nextId = new Random().Next(1, int.MaxValue / 2);
         static Thread _thread;
         static volatile Read _read;
+        static volatile SaveFailedReadV1 _failedRead;
         static Task<Read> _reading;
         static string _saveDir;
         static DateTime _lastScan;
@@ -94,9 +96,33 @@ namespace Funbit.Ets.Telemetry.Server.Data
                 foreach (var path in request.Save)
                     if (read.Values.TryGetValue(path.Text, out var value))
                         result.Values[path.Text] = value;
+                result.Decode = DecodeOf(read.Decode);
             }
             return result;
         }
+
+        public static SaveFailedReadV1 FailedReadFor(AppRequest request) => request.Save == null ? null : _failedRead;
+
+        public static SaveDecodeV1 DecodeOf(BSII_DecodeReport report)
+        {
+            if (report == null || report.Clean)
+                return null;
+            return new SaveDecodeV1
+            {
+                UnknownTypes = report.UnknownTypes.Select(u => new SaveUnknownTypeV1
+                {
+                    Type = "0x" + u.Type.ToString("X2"),
+                    Unit = u.Unit,
+                    Field = u.Field,
+                    ReadAs = u.ReadAs
+                }).ToList(),
+                SkippedBytes = report.SkippedBytes,
+                SkippedSpans = report.SkippedSpans
+            };
+        }
+
+        public static SaveFailedReadV1 FailedReadOf(string fullName, DateTime writtenAt, Exception error) =>
+            new SaveFailedReadV1 { Slot = SlotOf(fullName), Time = ToUnixMs(writtenAt), Error = error.GetType().Name };
 
         static readonly DateTime UnixEpoch = new DateTime(1970, 1, 1, 0, 0, 0, DateTimeKind.Utc);
 
@@ -148,6 +174,7 @@ namespace Funbit.Ets.Telemetry.Server.Data
             {
                 _saveDir = saveDir;
                 _read = null;
+                _failedRead = null;
                 _reading = null;
             }
             if (_reading?.IsCompleted == true)
@@ -203,7 +230,7 @@ namespace Funbit.Ets.Telemetry.Server.Data
             var timer = Stopwatch.StartNew();
             try
             {
-                using (var reader = new StreamReader(new MemoryStream(Decryptor.Decrypt(fullName)), Encoding.UTF8))
+                using (var reader = new StreamReader(new MemoryStream(Decryptor.Decrypt(fullName, out read.Decode)), Encoding.UTF8))
                     read.Values = SaveReader.Read(reader, paths);
             }
             catch (Exception ex)
@@ -222,11 +249,15 @@ namespace Funbit.Ets.Telemetry.Server.Data
                 _failedPath = read.FullName;
                 _failedWrittenAt = read.WrittenAt;
                 if (_failedAttempts >= MaxReadAttempts)
+                {
                     Log.Warn($"[{game}] Could not read '{read.FullName}'", read.Error);
+                    _failedRead = FailedReadOf(read.FullName, read.WrittenAt, read.Error);
+                }
                 return;
             }
             read.Id = Interlocked.Increment(ref _nextId);
             _read = read;
+            _failedRead = null;
             Log.InfoFormat("[{0}] Read save {1} in {2} ms", game, SlotOf(read.FullName), read.Milliseconds);
         }
     }

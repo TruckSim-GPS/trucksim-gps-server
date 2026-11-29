@@ -15,11 +15,21 @@ namespace PairingTests
             Check(control.Split('\n').Count(l => l.TrimEnd().EndsWith(" {")) == 40, "control file decodes every unit");
             Check(DecodeBsii(Assemble(BsiiBlocks(true))) == control, "fields of a type the decoder lacks are skipped and every other value is read");
 
+            var report = DecodeReport(Assemble(BsiiBlocks(true)));
+            var extra = report.UnknownTypes.FirstOrDefault(u => u.Type == 0x45);
+            var extras = report.UnknownTypes.FirstOrDefault(u => u.Type == 0x46);
+            Check(report.UnknownTypes.Count == 2 && extra?.Unit == "item" && extra.Field == "extra" && extra.ReadAs == "12 bytes"
+                  && extras?.Unit == "item" && extras.Field == "extras" && extras.ReadAs == "array of 12 bytes" && report.SkippedSpans == 0,
+                "report: each unknown type with the first unit and field it is in, and the shape it was read as");
+            Check(DecodeReport(Assemble(BsiiBlocks(false))).Clean, "report of a file with known types only is clean");
+
             var blocks = BsiiBlocks(false);
             var damaged = new List<byte[]>(blocks);
             damaged[12] = Enumerable.Range(0, 23).Select(i => (byte)(i * 37 + 11)).ToArray();
             blocks.RemoveRange(12, 2);
             Check(DecodeBsii(Assemble(damaged)) == DecodeBsii(Assemble(blocks)), "a damaged unit and the one it resumes on are dropped, the units after them are read");
+            report = DecodeReport(Assemble(damaged));
+            Check(report.SkippedSpans == 1 && report.SkippedBytes > 23 && !report.Clean, "report: one skipped span of " + report.SkippedBytes + " bytes");
 
             damaged = BsiiBlocks(true);
             damaged[2] = damaged[2].Take(9).ToArray();
@@ -61,6 +71,12 @@ namespace PairingTests
         }
 
         static string DecodeBsii(byte[] bytes) => Encoding.UTF8.GetString(BSII_Decoder.Decode(ref bytes));
+
+        static BSII_DecodeReport DecodeReport(byte[] bytes)
+        {
+            BSII_Decoder.Decode(ref bytes, out var report);
+            return report;
+        }
 
         static int DecodeThrows(byte[] bytes)
         {

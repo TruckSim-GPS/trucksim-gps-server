@@ -295,6 +295,20 @@ garage : _nameless.11 {
                   && (bool)save["quickSave"]["inputActive"] && (int)save["read"]["id"] == 9 && (string)save["read"]["slot"] == "autosave", "save block in camelCase");
             Check(save["read"]["values"]["Garage.name"] != null && json["config"]["G_Lang"] != null, "keys of values and config stay as asked");
             Check((int)json["log"]["next"] == 2 && json["log"]["lines"].Count() == 1, "log block");
+            Check(save["read"]["decode"].Type == JTokenType.Null && save["failedRead"].Type == JTokenType.Null, "decode and failedRead null after a clean read");
+
+            Check(SaveWatcher.DecodeOf(DecodeReport(Assemble(BsiiBlocks(false)))) == null, "no decode block for a clean read");
+            telemetry.Save.Read.Decode = SaveWatcher.DecodeOf(DecodeReport(Assemble(BsiiBlocks(true))));
+            telemetry.Save.FailedRead = SaveWatcher.FailedReadOf(@"C:\Users\a\Documents\Euro Truck Simulator 2\profiles\4D79\save\autosave\game.sii",
+                new DateTime(2026, 11, 29, 10, 0, 0, DateTimeKind.Utc), new InvalidDataException("The save ends before its closing brace"));
+            json = JObject.Parse(JsonConvert.SerializeObject(telemetry, JsonHelper.RestSettings));
+            var decode = json["save"]["read"]["decode"];
+            var first = decode["unknownTypes"][0];
+            Check((string)first["type"] == "0x45" && (string)first["unit"] == "item" && (string)first["field"] == "extra" && (string)first["readAs"] == "12 bytes"
+                  && decode["unknownTypes"].Count() == 2 && (int)decode["skippedBytes"] == 0 && (int)decode["skippedSpans"] == 0, "decode block: " + decode.ToString(Formatting.None));
+            var failed = json["save"]["failedRead"];
+            Check((string)failed["slot"] == "autosave" && (long)failed["time"] == 1795946400000 && (string)failed["error"] == "InvalidDataException"
+                  && ((JObject)failed).Count == 3, "failedRead block, the exception type only: " + failed.ToString(Formatting.None));
             Check((int)json["serverVersion"] == 8, "protocol version 8");
         }
     }

@@ -114,7 +114,8 @@ namespace Funbit.Ets.Telemetry.Server.Data
                 Now = SaveWatcher.ToUnixMs(DateTime.UtcNow),
                 Profile = profileDir != null ? request.ProfileType + "/" + request.ProfileId : null,
                 QuickSave = QuickSaveFor(request, scs, game),
-                Read = SaveWatcher.ReadFor(request)
+                Read = SaveWatcher.ReadFor(request),
+                FailedRead = SaveWatcher.FailedReadFor(request)
             };
         }
 

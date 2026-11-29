@@ -42,8 +42,11 @@ namespace SIIDecryptSharp
             0xc2, 0x73, 0x71, 0x56, 0x3f, 0xbf, 0x1f, 0x3c, 0x9e, 0xdf, 0x6b, 0x11, 0x82, 0x5a, 0x5d, 0x0a
         };
 
-        public static byte[] Decrypt(string filePath, bool decode=true)
+        public static byte[] Decrypt(string filePath, bool decode=true) => Decrypt(filePath, out _, decode);
+
+        public static byte[] Decrypt(string filePath, out BSII_DecodeReport report, bool decode = true)
         {
+            report = new BSII_DecodeReport();
             byte[] bytes;
             using (var file = new FileStream(filePath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
             using (var memory = new MemoryStream())
@@ -90,7 +93,7 @@ namespace SIIDecryptSharp
                     case ((uint)SignatureType.PlainText):
                         return DecodePlaintext(ref bytes, streamPos).Data;
                     case ((uint)SignatureType.Binary):
-                        return DecodeBinary(ref bytes, streamPos).Data;
+                        return DecodeBinary(ref bytes, streamPos, out report).Data;
                     case ((uint)SignatureType._3nK):
                         throw new NotImplementedException("_3nK decoding is not implmented yet.");
                 }
@@ -167,13 +170,13 @@ namespace SIIDecryptSharp
             return result;
         }
 
-        private static SII_Data DecodeBinary(ref byte[] data, int offset)
+        private static SII_Data DecodeBinary(ref byte[] data, int offset, out BSII_DecodeReport report)
         {
             var result = new SII_Data();
             result.Header = new SII_Header();
             result.Header.DataSize = (uint)data.Length;
             result.Header.Signature = (uint)SignatureType.Binary;
-            result.Data = BSII_Decoder.Decode(ref data);
+            result.Data = BSII_Decoder.Decode(ref data, out report);
             return result;
         }
     }
