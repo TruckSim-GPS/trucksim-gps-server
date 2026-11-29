@@ -51,6 +51,7 @@
   "plugin.browse_description": "{0} kurulum klasörünü seç",
   "plugin.copy_failed": "{0} eklentisi kopyalanamadı:\n\n{1}",
   "plugin.copy_invalid_path": "Eklenti yüklenemiyor: {0} yolu ayarlanmamış veya geçersiz.",
+  "plugin.copy_restart_game": "Eklentinin yüklenmesi için {0} oyununu yeniden başlat.",
   "plugin.copy_success": "{0} eklentisi şuraya yüklendi:\n• {1}\n• {2}",
   "plugin.copy_title": "Oyun eklentisi",
   "plugin.game_setup_title": "{0} kurulumu",

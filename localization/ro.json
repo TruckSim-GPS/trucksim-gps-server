@@ -51,6 +51,7 @@
   "plugin.browse_description": "Selectează folderul de instalare {0}",
   "plugin.copy_failed": "Copierea pluginului {0} a eșuat:\n\n{1}",
   "plugin.copy_invalid_path": "Pluginul nu poate fi instalat: calea {0} nu este configurată sau este invalidă.",
+  "plugin.copy_restart_game": "Repornește {0} ca să încarce pluginul.",
   "plugin.copy_success": "Pluginul {0} a fost instalat în:\n• {1}\n• {2}",
   "plugin.copy_title": "Plugin de joc",
   "plugin.game_setup_title": "Configurare {0}",

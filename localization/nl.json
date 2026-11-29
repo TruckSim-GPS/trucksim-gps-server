@@ -51,6 +51,7 @@
   "plugin.browse_description": "Selecteer de installatiemap van {0}",
   "plugin.copy_failed": "Kopiëren van de {0} plug-in mislukt:\n\n{1}",
   "plugin.copy_invalid_path": "Kan de plug-in niet installeren: het {0}-pad is niet ingesteld of ongeldig.",
+  "plugin.copy_restart_game": "Start {0} opnieuw om de plugin te laden.",
   "plugin.copy_success": "De {0} plug-in is geïnstalleerd naar:\n• {1}\n• {2}",
   "plugin.copy_title": "Gameplug-in",
   "plugin.game_setup_title": "{0} instellen",

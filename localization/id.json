@@ -51,6 +51,7 @@
   "plugin.browse_description": "Pilih folder instalasi {0}",
   "plugin.copy_failed": "Gagal menyalin plugin {0}:\n\n{1}",
   "plugin.copy_invalid_path": "Tidak dapat memasang plugin: path {0} belum diatur atau tidak valid.",
+  "plugin.copy_restart_game": "Mulai ulang {0} agar plugin dimuat.",
   "plugin.copy_success": "Plugin {0} berhasil dipasang ke:\n• {1}\n• {2}",
   "plugin.copy_title": "Plugin game",
   "plugin.game_setup_title": "Setup {0}",

@@ -207,6 +207,10 @@
     "text": "Cannot install the plugin: the {0} path is not configured or is invalid.",
     "context": "Error dialog when Install plugin is clicked but the game folder is missing or wrong; {0} = ETS2 or ATS."
   },
+  "plugin.copy_restart_game": {
+    "text": "Restart {0} so it loads the plugin.",
+    "context": "Line added under the plugin install confirmation when that game is already running: the game loads the plugin only when it starts. {0} = ETS2 or ATS."
+  },
   "plugin.copy_success": {
     "text": "The {0} plugin was installed to:\n• {1}\n• {2}",
     "context": "Confirmation dialog after installing the plugin; {0} = ETS2 or ATS, {1} and {2} = the two file paths written."

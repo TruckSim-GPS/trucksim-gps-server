@@ -51,6 +51,7 @@
   "plugin.browse_description": "Selecione a pasta de instalação do {0}",
   "plugin.copy_failed": "Falha ao copiar o plugin do {0}:\n\n{1}",
   "plugin.copy_invalid_path": "Não é possível instalar o plugin: o caminho do {0} não está configurado ou é inválido.",
+  "plugin.copy_restart_game": "Reinicie o {0} para carregar o plugin.",
   "plugin.copy_success": "O plugin do {0} foi instalado em:\n• {1}\n• {2}",
   "plugin.copy_title": "Plugin do jogo",
   "plugin.game_setup_title": "Configuração do {0}",

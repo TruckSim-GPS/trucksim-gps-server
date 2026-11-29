@@ -1225,7 +1225,10 @@ namespace Funbit.Ets.Telemetry.Server
                 Log.InfoFormat("Copying {1} x64 plugin DLL file to: {0}", destX64Path, gameName);
                 File.Copy(PluginSetup.LocalX64PluginPath, destX64Path, true);
 
-                DarkMessageBox.Show(this, L.Get("plugin.copy_success", gameName, destX86Path, destX64Path), L.Get("plugin.copy_title"),
+                string message = L.Get("plugin.copy_success", gameName, destX86Path, destX64Path);
+                if (Ets2ProcessHelper.IsEts2Running && Ets2ProcessHelper.LastRunningGameName == gameName)
+                    message += "\n\n" + L.Get("plugin.copy_restart_game", gameName);
+                DarkMessageBox.Show(this, message, L.Get("plugin.copy_title"),
                     MessageBoxButtons.OK, MessageBoxIcon.Information);
                 UpdatePluginRow(gameName == "ETS2" ? _ets2Row : _atsRow);
             }

@@ -51,6 +51,7 @@
   "plugin.browse_description": "Wähle den Installationsordner von {0}",
   "plugin.copy_failed": "{0}-Plugin konnte nicht kopiert werden:\n\n{1}",
   "plugin.copy_invalid_path": "Plugin kann nicht installiert werden: Der {0}-Pfad ist nicht konfiguriert oder ungültig.",
+  "plugin.copy_restart_game": "Starte {0} neu, damit es das Plugin lädt.",
   "plugin.copy_success": "Das {0}-Plugin wurde installiert unter:\n• {1}\n• {2}",
   "plugin.copy_title": "Spiel-Plugin",
   "plugin.game_setup_title": "{0} einrichten",

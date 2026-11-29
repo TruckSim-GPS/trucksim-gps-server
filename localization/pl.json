@@ -51,6 +51,7 @@
   "plugin.browse_description": "Wybierz folder instalacji gry {0}",
   "plugin.copy_failed": "Nie udało się skopiować wtyczki {0}:\n\n{1}",
   "plugin.copy_invalid_path": "Nie można zainstalować wtyczki: ścieżka {0} jest nieskonfigurowana lub nieprawidłowa.",
+  "plugin.copy_restart_game": "Uruchom ponownie {0}, aby wczytać wtyczkę.",
   "plugin.copy_success": "Wtyczka {0} została zainstalowana w:\n• {1}\n• {2}",
   "plugin.copy_title": "Wtyczka gry",
   "plugin.game_setup_title": "Konfiguracja {0}",

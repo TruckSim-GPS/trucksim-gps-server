@@ -51,6 +51,7 @@
   "plugin.browse_description": "Выберите папку установки {0}",
   "plugin.copy_failed": "Не удалось скопировать плагин {0}:\n\n{1}",
   "plugin.copy_invalid_path": "Не удалось установить плагин: путь к {0} не настроен или неверен.",
+  "plugin.copy_restart_game": "Перезапусти {0}, чтобы плагин загрузился.",
   "plugin.copy_success": "Плагин {0} установлен в:\n• {1}\n• {2}",
   "plugin.copy_title": "Игровой плагин",
   "plugin.game_setup_title": "Настройка {0}",

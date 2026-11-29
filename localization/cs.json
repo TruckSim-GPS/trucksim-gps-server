@@ -51,6 +51,7 @@
   "plugin.browse_description": "Vyber instalační složku hry {0}",
   "plugin.copy_failed": "Nepodařilo se zkopírovat plugin {0}:\n\n{1}",
   "plugin.copy_invalid_path": "Plugin nelze nainstalovat: cesta k {0} není nastavena nebo je neplatná.",
+  "plugin.copy_restart_game": "Restartuj {0}, aby se plugin načetl.",
   "plugin.copy_success": "Plugin {0} byl nainstalován do:\n• {1}\n• {2}",
   "plugin.copy_title": "Herní plugin",
   "plugin.game_setup_title": "Nastavení {0}",
