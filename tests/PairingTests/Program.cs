@@ -204,6 +204,41 @@ namespace PairingTests
                 }
             }
 
+            using (var first = new FakeRelay())
+            using (var second = new FakeRelay())
+            {
+                var settings = StandbySettings();
+                settings.PreferredRelayUrl = second.Url;
+                using (var client = new StandbyClient(settings, () => Task.FromResult<IReadOnlyList<string>>(new[] { first.Url, second.Url }), _ => Task.CompletedTask,
+                    TimeSpan.FromSeconds(4), _ => TimeSpan.FromMilliseconds(300)))
+                {
+                    client.Update(true, true, WindowPresence.Hidden);
+                    Check(await Until(() => client.IsParked && client.ParkedRelay == second.Url) && first.Connects == 0, "PreferredRelayUrl is tried first");
+                    settings.PreferredRelayUrl = first.Url;
+                    client.MoveTo(first.Url);
+                    Check(await Until(() => client.IsParked && client.ParkedRelay == first.Url) && second.Closed, "MoveTo parks on the named relay");
+                }
+            }
+
+            var silent = new TcpListener(IPAddress.Loopback, 0);
+            silent.Start();
+            using (var relay = new FakeRelay())
+            {
+                var silentUrl = "http://localhost:" + ((IPEndPoint)silent.LocalEndpoint).Port;
+                var settings = StandbySettings();
+                settings.PreferredRelayUrl = silentUrl;
+                using (var client = new StandbyClient(settings, () => Task.FromResult<IReadOnlyList<string>>(new[] { relay.Url, silentUrl }), _ => Task.CompletedTask,
+                    TimeSpan.FromSeconds(4), _ => TimeSpan.FromMilliseconds(300)))
+                {
+                    client.Update(true, true, WindowPresence.Hidden);
+                    await Task.Delay(500);
+                    settings.PreferredRelayUrl = relay.Url;
+                    client.MoveTo(relay.Url);
+                    Check(await Until(() => client.IsParked && client.ParkedRelay == relay.Url), "MoveTo while connecting starts over with the named relay");
+                }
+            }
+            silent.Stop();
+
             using (var wrongKey = new FakeRelay { RefuseWith = 401 })
             using (var relay = new FakeRelay())
             {

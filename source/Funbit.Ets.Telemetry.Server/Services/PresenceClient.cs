@@ -376,6 +376,7 @@ namespace Funbit.Ets.Telemetry.Server.Services
             {
                 _settings.PreferredRelayUrl = best;
                 _settings.Save();
+                _standby.MoveTo(best);
             }
             return true;
         }

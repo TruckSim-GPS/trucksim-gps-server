@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Net;
 using System.Net.NetworkInformation;
 using System.Net.WebSockets;
@@ -181,6 +182,17 @@ namespace Funbit.Ets.Telemetry.Server.Services
             Connect();
         }
 
+        public void MoveTo(string relay)
+        {
+            lock (_lock)
+            {
+                if (_socket == null && !_connecting || ParkedRelay == relay)
+                    return;
+                Log.InfoFormat("Standby moving to {0}", relay);
+                _cts.Cancel();
+            }
+        }
+
         public void Close()
         {
             lock (_lock)
@@ -240,6 +252,9 @@ namespace Funbit.Ets.Telemetry.Server.Services
                 Log.InfoFormat("Standby relay list failed ({0})", ex.Message);
                 relays = new string[0];
             }
+            var preferred = _settings.PreferredRelayUrl;
+            if (relays.Contains(preferred))
+                relays = new[] { preferred }.Concat(relays.Where(r => r != preferred)).ToList();
 
             int refused = 0;
             foreach (var relay in relays)
