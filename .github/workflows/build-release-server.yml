@@ -100,22 +100,36 @@ jobs:
       - name: Install Inno Setup
         run: choco install innosetup --version=6.7.1 --allow-downgrade -y
 
-      - name: Compile installer
-        run: iscc /DAppVersion=${{ steps.version.outputs.VERSION }} installer/TruckSimGPS_Server.iss
-
-      - name: Sign installer
-        uses: azure/artifact-signing-action@v1.2.0
+      - name: Setup .NET for the signing client
+        uses: actions/setup-dotnet@v4
         with:
-          azure-tenant-id: ${{ secrets.AZURE_TENANT_ID }}
-          azure-client-id: ${{ secrets.AZURE_CLIENT_ID }}
-          endpoint: https://eus.codesigning.azure.net/
-          signing-account-name: cocoasandwich
-          certificate-profile-name: cocoasandwich-codesigning
-          files-folder: ${{ github.workspace }}/installer/Output
-          files-folder-filter: exe
-          file-digest: SHA256
-          timestamp-rfc3161: http://timestamp.acs.microsoft.com
-          timestamp-digest: SHA256
+          dotnet-version: '10.0.x'
+
+      # Inno Setup signs the uninstaller it embeds and the setup itself with this tool.
+      - name: Prepare installer signing
+        shell: pwsh
+        run: |
+          $dir = "$env:RUNNER_TEMP\artifactsigning"
+          nuget install Microsoft.ArtifactSigning.Client -Version 1.0.151 -OutputDirectory $dir -ExcludeVersion
+          @{
+            Endpoint = 'https://eus.codesigning.azure.net/'
+            CodeSigningAccountName = 'cocoasandwich'
+            CertificateProfileName = 'cocoasandwich-codesigning'
+            ExcludeCredentials = @('ManagedIdentityCredential', 'WorkloadIdentityCredential', 'SharedTokenCacheCredential', 'VisualStudioCredential', 'VisualStudioCodeCredential', 'AzurePowerShellCredential', 'AzureDeveloperCliCredential', 'InteractiveBrowserCredential')
+          } | ConvertTo-Json | Set-Content "$dir\metadata.json"
+          $signtool = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\*\x64\signtool.exe" | Sort-Object { [version]$_.Directory.Parent.Name } | Select-Object -Last 1
+          $dlib = "$dir\Microsoft.ArtifactSigning.Client\bin\x64\Azure.CodeSigning.Dlib.dll"
+          if (-not $signtool) { throw 'signtool.exe not found' }
+          if (-not (Test-Path $dlib)) { throw "Signing dlib missing: $dlib" }
+          "SIGNTOOL=$($signtool.FullName)" >> $env:GITHUB_ENV
+          "SIGN_DLIB=$dlib" >> $env:GITHUB_ENV
+          "SIGN_METADATA=$dir\metadata.json" >> $env:GITHUB_ENV
+
+      - name: Compile and sign installer
+        shell: pwsh
+        run: |
+          $sign = "`$q$env:SIGNTOOL`$q sign /fd SHA256 /tr http://timestamp.acs.microsoft.com /td SHA256 /dlib `$q$env:SIGN_DLIB`$q /dmdf `$q$env:SIGN_METADATA`$q `$f"
+          iscc /DCodeSign "/Sazure=$sign" /DAppVersion=${{ steps.version.outputs.VERSION }} installer/TruckSimGPS_Server.iss
 
       - name: Verify installer is signed
         shell: pwsh

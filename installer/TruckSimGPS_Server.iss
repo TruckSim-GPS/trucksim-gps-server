@@ -27,6 +27,10 @@ WizardStyle=modern
 ArchitecturesInstallIn64BitMode=x64compatible
 SetupIconFile=..\source\Funbit.Ets.Telemetry.Server\Resources\app_icon.ico
 UninstallDisplayIcon={app}\TruckSimGPS_Server.exe
+SetupLogging=yes
+#ifdef CodeSign
+SignTool=azure
+#endif
 
 [Tasks]
 Name: "desktopicon"; Description: "Create a &desktop shortcut"; GroupDescription: "Additional shortcuts:"
