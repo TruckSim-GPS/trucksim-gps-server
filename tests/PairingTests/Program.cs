@@ -65,6 +65,10 @@ namespace PairingTests
             Run("bus job plugin contract", BusJobPluginContract);
             Run("event block", EventBlock);
             Run("event block plugin contract", EventBlockPluginContract);
+            Run("infotainment headers", InfotainmentHeaders);
+            Run("infotainment zone writes", InfotainmentZoneWrites);
+            Run("infotainment json", InfotainmentJson);
+            Run("infotainment plugin contract", InfotainmentPluginContract);
 
             Console.WriteLine(_failures == 0 ? "ALL PASSED" : $"FAILED ({_failures})");
             return _failures == 0 ? 0 : 1;

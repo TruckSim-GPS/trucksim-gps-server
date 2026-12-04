@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
+using System.Text;
 using System.Text.RegularExpressions;
 
 namespace Funbit.Ets.Telemetry.Server.Data
@@ -21,6 +22,8 @@ namespace Funbit.Ets.Telemetry.Server.Data
         public const string FilesHeader = "X-TSGPS-Files";
         public const string FilesSeenHeader = "X-TSGPS-Files-Seen";
         public const string EventsSeenHeader = "X-TSGPS-Events-Seen";
+        public const string InfotainmentRecipeHeader = "X-TSGPS-Infotainment-Recipe";
+        public const string InfotainmentPressHeader = "X-TSGPS-Infotainment-Press";
 
         const int MaxConfigKeys = 32;
         const int MaxLogPatterns = 8;
@@ -46,6 +49,10 @@ namespace Funbit.Ets.Telemetry.Server.Data
         public List<FileAsk> Files { get; set; }
         public long? EventsSession { get; set; }
         public uint EventsSeq { get; set; }
+        public uint InfotainmentRecipeSerial { get; set; }
+        public byte[] InfotainmentRecipe { get; set; }
+        public uint InfotainmentRequest { get; set; }
+        public uint InfotainmentTarget { get; set; }
 
         public static AppRequest From(string deviceId, Func<string, string> header)
         {
@@ -107,6 +114,23 @@ namespace Funbit.Ets.Telemetry.Server.Data
             {
                 request.EventsSession = eventsSession;
                 request.EventsSeq = eventsSeq;
+            }
+            var recipe = (header(InfotainmentRecipeHeader) ?? "").Split(new[] { ':' }, 2);
+            if (recipe.Length == 2 && uint.TryParse(recipe[0], NumberStyles.None, CultureInfo.InvariantCulture, out uint recipeSerial) && recipeSerial != 0)
+            {
+                var bytes = Encoding.UTF8.GetBytes(Uri.UnescapeDataString(recipe[1]));
+                if (bytes.Length > 0 && bytes.Length <= ScsTelemetryDataReader.InfotainmentRecipeSize)
+                {
+                    request.InfotainmentRecipeSerial = recipeSerial;
+                    request.InfotainmentRecipe = bytes;
+                }
+            }
+            var press = (header(InfotainmentPressHeader) ?? "").Split(':');
+            if (press.Length == 2 && uint.TryParse(press[0], NumberStyles.None, CultureInfo.InvariantCulture, out uint pressRequest) && pressRequest != 0
+                && uint.TryParse(press[1], NumberStyles.None, CultureInfo.InvariantCulture, out uint target))
+            {
+                request.InfotainmentRequest = pressRequest;
+                request.InfotainmentTarget = target;
             }
             return request;
         }

@@ -24,6 +24,7 @@ namespace Funbit.Ets.Telemetry.Server.Data
         public JObject Modules { get; set; }
         public Dictionary<string, FileLinesV1> Files { get; set; }
         public EventsV1 Events { get; set; }
+        public InfotainmentV1 Infotainment { get; set; }
 
         static readonly string AppVersion = typeof(TelemetryV1).Assembly.GetName().Version.ToString(3);
     }
@@ -44,6 +45,18 @@ namespace Funbit.Ets.Telemetry.Server.Data
         public double X { get; set; }
         public double Z { get; set; }
         public JObject Attributes { get; set; }
+    }
+
+    public class InfotainmentV1
+    {
+        public uint Status { get; set; }
+        public uint StatusSerial { get; set; }
+        public uint Page { get; set; }
+        public uint Pages { get; set; }
+        public uint TruckConfigCount { get; set; }
+        public uint PressCount { get; set; }
+        public uint RequestAck { get; set; }
+        public uint RequestResult { get; set; }
     }
 
     public class SaveV1

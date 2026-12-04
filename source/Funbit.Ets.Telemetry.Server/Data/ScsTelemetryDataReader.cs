@@ -20,6 +20,23 @@ namespace Funbit.Ets.Telemetry.Server.Data
         public uint InputActive;
     }
 
+    [StructLayout(LayoutKind.Sequential)]
+    public struct InfotainmentZone
+    {
+        public uint RecipeSerial;
+        public uint RecipeLength;
+        public uint Request;
+        public uint Target;
+        public uint Status;
+        public uint StatusSerial;
+        public uint Page;
+        public uint Pages;
+        public uint TruckConfigCount;
+        public uint PressCount;
+        public uint RequestAck;
+        public uint RequestResult;
+    }
+
     public class ScsTelemetryDataReader : IDisposable
     {
         static readonly log4net.ILog Log = log4net.LogManager.GetLogger(
@@ -28,6 +45,10 @@ namespace Funbit.Ets.Telemetry.Server.Data
         const string ScsTelemetryMapName = "Local\\TSGPSTelemetry";
         public const long QuickSaveOffset = 30720;
         public const int QuickSavePluginRevision = 14;
+        public const long InfotainmentOffset = 30736;
+        public const long InfotainmentRecipeOffset = InfotainmentOffset + 64;
+        public const int InfotainmentRecipeSize = 1024;
+        public const int InfotainmentPluginRevision = 17;
 
         readonly SharedMemory _sharedMemory = new SharedMemory();
         readonly object _lock = new object();
@@ -103,6 +124,38 @@ namespace Funbit.Ets.Telemetry.Server.Data
                 PressAck = zone.PressAck,
                 PressCount = zone.PressCount,
                 InputActive = zone.InputActive != 0
+            };
+        }
+
+        static long ZoneField(string field) => InfotainmentOffset + (long)Marshal.OffsetOf<InfotainmentZone>(field);
+
+        public static InfotainmentV1 InfotainmentFor(SharedMemory memory, AppRequest request, uint pluginRevision)
+        {
+            if (pluginRevision < InfotainmentPluginRevision)
+                return null;
+            var zone = memory.Read<InfotainmentZone>(InfotainmentOffset);
+            if (request?.InfotainmentRecipe != null && (zone.RecipeSerial != request.InfotainmentRecipeSerial || zone.Status == 0))
+            {
+                memory.Write(InfotainmentRecipeOffset, request.InfotainmentRecipe);
+                memory.Write(ZoneField(nameof(InfotainmentZone.RecipeLength)), (uint)request.InfotainmentRecipe.Length);
+                memory.Write(ZoneField(nameof(InfotainmentZone.RecipeSerial)), request.InfotainmentRecipeSerial);
+            }
+            if (request != null && request.InfotainmentRequest != 0 && zone.Request != request.InfotainmentRequest)
+            {
+                memory.Write(ZoneField(nameof(InfotainmentZone.Target)), request.InfotainmentTarget);
+                memory.Write(ZoneField(nameof(InfotainmentZone.Request)), request.InfotainmentRequest);
+            }
+            uint ack = memory.Read<uint>(ZoneField(nameof(InfotainmentZone.RequestAck)));
+            return new InfotainmentV1
+            {
+                Status = zone.Status,
+                StatusSerial = zone.StatusSerial,
+                Page = zone.Page,
+                Pages = zone.Pages,
+                TruckConfigCount = zone.TruckConfigCount,
+                PressCount = zone.PressCount,
+                RequestAck = ack,
+                RequestResult = memory.Read<uint>(ZoneField(nameof(InfotainmentZone.RequestResult)))
             };
         }
 
@@ -185,7 +238,8 @@ namespace Funbit.Ets.Telemetry.Server.Data
                     Log = request?.Log != null ? GameLogFilter.LinesFor(request) : null,
                     Modules = request?.Modules != null ? GameModules.For(request) : null,
                     Files = request?.Files != null ? FileLines.LinesFor(request) : null,
-                    Events = live && request?.EventsSession != null ? EventLogReader.Instance.Read(request.EventsSession.Value, request.EventsSeq) : null
+                    Events = live && request?.EventsSession != null ? EventLogReader.Instance.Read(request.EventsSession.Value, request.EventsSeq) : null,
+                    Infotainment = live ? InfotainmentFor(_sharedMemory, request, scs.DllVersion) : null
                 };
             }
         }
