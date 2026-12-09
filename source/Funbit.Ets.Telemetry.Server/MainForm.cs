@@ -193,7 +193,7 @@ namespace Funbit.Ets.Telemetry.Server
             _githubItem = new ToolStripMenuItem();
             _githubItem.Click += (s, e) => ProcessHelper.OpenUrl("https://github.com/TruckSim-GPS/trucksim-gps-server");
             _discordItem = new ToolStripMenuItem();
-            _discordItem.Click += (s, e) => ProcessHelper.OpenUrl("https://discord.gg/RdC99Er37U");
+            _discordItem.Click += (s, e) => ProcessHelper.OpenUrl("https://discord.trucksimgps.com");
             _logFolderItem = new ToolStripMenuItem();
             _logFolderItem.Click += openLogFolderToolStripMenuItem_Click;
             _checkUpdatesItem = new ToolStripMenuItem();

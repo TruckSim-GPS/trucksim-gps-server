@@ -47,7 +47,7 @@ The output will be in `source/Funbit.Ets.Telemetry.Server/bin/Release/`.
 
 - **Official Website:** https://trucksimgps.com/
 - **Support us on Patreon:** https://www.patreon.com/TruckSimGPS
-- **Join our Discord:** https://discord.gg/RdC99Er37U (discussion, support, feature requests)
+- **Join our Discord:** https://discord.trucksimgps.com (discussion, support, feature requests)
 
 ---
 
