@@ -57,7 +57,7 @@ namespace SCSSdkClient {
             retData.Timestamp = GetULong();
             retData.SimulationTimestamp = GetULong();
             retData.RenderTimestamp = GetULong();
-            retData.MultiplayerTimeOffset = GetLong();
+            retData.MultiplayerTimeOffset = unchecked((int) GetLong());
 
             NextOffsetArea();
 

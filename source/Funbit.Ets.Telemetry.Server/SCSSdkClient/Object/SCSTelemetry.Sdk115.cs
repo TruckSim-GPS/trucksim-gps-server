@@ -15,7 +15,7 @@ namespace SCSSdkClient.Object {
         /// </summary>
         public Time MandatoryBreakTime =>
             Sdk115ChannelValues.MandatoryBreakRegistered && Sdk115ChannelValues.MandatoryBreakHasValue
-                ? new Time((uint)((int)CommonValues.GameTime.Value + Sdk115ChannelValues.MandatoryBreak))
+                ? new Time(AddMinutes(CommonValues.GameTime.Value, Sdk115ChannelValues.MandatoryBreak))
                 : null;
 
         public class CarJob {

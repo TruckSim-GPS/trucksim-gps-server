@@ -498,7 +498,7 @@ namespace Funbit.Ets.Telemetry.Server.Data
             var n = scs?.NavigationValues;
             if (n == null) return new NavigationV1();
             // EstimatedTime: represent relative seconds as ISO-like baseline from DateTime.MinValue
-            var eta = DateTime.MinValue.AddSeconds(n.NavigationTime);
+            var eta = DateTime.MinValue.AddSeconds(n.NavigationTime >= 0 && n.NavigationTime < 3e11 ? n.NavigationTime : 0);
             return new NavigationV1
             {
                 EstimatedTime = eta,

@@ -60,6 +60,7 @@ namespace PairingTests
             Run("bsii decoder", BsiiDecoding);
             Run("bus job block", BusJobBlock);
             Run("sdk channel decode", SdkChannelDecode);
+            Run("sdk time ranges", SdkTimeRanges);
             Run("sdk job json", SdkJobJson);
             Run("job event times", JobEventTimes);
             Run("bus job plugin contract", BusJobPluginContract);

@@ -2,6 +2,7 @@ using System;
 using System.IO;
 using System.IO.MemoryMappedFiles;
 using System.Linq;
+using System.Reflection;
 using System.Text;
 using System.Text.RegularExpressions;
 using Funbit.Ets.Telemetry.Server.Data;
@@ -149,6 +150,38 @@ namespace PairingTests
             Check(bus.Completed && !bus.Cancelled && bus.CompletedRevenue == 4365 && bus.CancelledPenalty == 12000 && bus.CompletedEarnedXp == 233
                   && bus.CompletedPassengerSatisfaction == 0.437f && bus.CompletedDistanceKm == 252f && bus.CompletedDeliveryTime == 244,
                 "zone 16: the bus job event toggles and details");
+        }
+
+        static void SdkTimeRanges()
+        {
+            var raw = new byte[32 * 1024];
+            raw[0] = 1;
+            BitConverter.GetBytes(4294911947L).CopyTo(raw, 32);
+            Check(new SCSSdkConvert().Convert(raw).MultiplayerTimeOffset == -55349, "multiplayer.time.offset: s32 in the low half");
+            BitConverter.GetBytes(2880L).CopyTo(raw, 32);
+            Check(new SCSSdkConvert().Convert(raw).MultiplayerTimeOffset == 2880, "multiplayer.time.offset: positive");
+
+            BitConverter.GetBytes(100u).CopyTo(raw, 64);
+            BitConverter.GetBytes(-300).CopyTo(raw, 500);
+            Check(new SCSSdkConvert().Convert(raw).CommonValues.NextRestStopTime.Value == 0, "rest.stop below game time 0: minute 0");
+            BitConverter.GetBytes(540).CopyTo(raw, 500);
+            Check(new SCSSdkConvert().Convert(raw).CommonValues.NextRestStopTime.Value == 640, "game time + rest.stop");
+            BitConverter.GetBytes(3000000000u).CopyTo(raw, 64);
+            Check(new SCSSdkConvert().Convert(raw).CommonValues.NextRestStopTime.Value == 3000000540u, "game time above 2^31 + rest.stop");
+
+            var minutesToDate = typeof(SCSTelemetry).GetMethod("MinutesToDate", BindingFlags.NonPublic | BindingFlags.Static, null, new[] { typeof(int) }, null);
+            Check((DateTime)minutesToDate.Invoke(null, new object[] { int.MinValue }) == new DateTime(1, 1, 1, 0, 0, 0, DateTimeKind.Utc).AddMinutes(2147483648d),
+                "int.MinValue minutes");
+
+            var mapNavigation = typeof(ScsTelemetryDataReader).GetMethod("MapNavigation", BindingFlags.NonPublic | BindingFlags.Static);
+            var navigationTime = typeof(SCSTelemetry.Navigation).GetProperty("NavigationTime");
+            foreach (var seconds in new[] { -1f, float.NaN, float.PositiveInfinity, 3.2e11f, 90f })
+            {
+                var scs = new SCSTelemetry();
+                navigationTime.SetValue(scs.NavigationValues, seconds);
+                var eta = ((NavigationV1)mapNavigation.Invoke(null, new object[] { scs })).EstimatedTime;
+                Check(eta == DateTime.MinValue.AddSeconds(seconds == 90f ? 90 : 0), $"navigation.time {seconds}");
+            }
         }
 
         static void SdkJobJson()

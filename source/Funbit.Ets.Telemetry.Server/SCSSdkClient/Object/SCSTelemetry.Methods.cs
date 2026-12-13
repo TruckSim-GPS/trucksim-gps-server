@@ -20,7 +20,10 @@ namespace SCSSdkClient.Object {
         ///     DateTime object of the in-game time
         /// </returns>
         internal static DateTime MinutesToDate(int minutes) =>
-            new DateTime((long) Math.Abs(minutes) * 10000000 * 60, DateTimeKind.Utc);
+            new DateTime(Math.Abs((long) minutes) * 10000000 * 60, DateTimeKind.Utc);
+
+        internal static uint AddMinutes(uint time, int minutes) =>
+            (uint) Math.Min(uint.MaxValue, Math.Max(0L, (long) time + minutes));
 
 
         /// <summary>

@@ -59,7 +59,7 @@ namespace SCSSdkClient.Object {
             /// NextRestStopTime == 04.01.0001 22:00 // Pseudocode
             /// </code>
             /// </example>
-            public Time NextRestStopTime => new Time { Value = (uint)((int)GameTime.Value + NextRestStop.Value) };
+            public Time NextRestStopTime => new Time { Value = AddMinutes(GameTime.Value, NextRestStop.Value) };
 
             /// <summary>
             ///     Scale applied to distance and time to compensate for the scale of the map(e.g. 1s of real time corresponds to
