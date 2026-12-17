@@ -56,27 +56,18 @@ namespace Funbit.Ets.Telemetry.Server.Data
         static readonly ConcurrentDictionary<string, Tuple<long, DateTime, string>> FingerprintCache =
             new ConcurrentDictionary<string, Tuple<long, DateTime, string>>();
 
-        public static string GetDocumentsRoot(string game)
-        {
-            string documents = GameHomeResolver.GetHomeDir(game) ??
-                               Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments);
-            string folder = game == "ats" ? "American Truck Simulator" : "Euro Truck Simulator 2";
-            return Path.Combine(documents, folder);
-        }
+        public static string GetDocumentsRoot(string game) =>
+            Path.Combine(GameHomeResolver.GetDocuments(game), GameFolder(game));
+
+        internal static string GameFolder(string game) =>
+            game == "ats" ? "American Truck Simulator" : "Euro Truck Simulator 2";
 
         static string GetSteamAppId(string game)
         {
             return game == "ats" ? "270880" : "227300";
         }
 
-        static string GetSteamRoot()
-        {
-            using (var key = Registry.CurrentUser.OpenSubKey(@"Software\Valve\Steam"))
-            {
-                var path = key?.GetValue("SteamPath") as string;
-                return string.IsNullOrEmpty(path) ? null : path.Replace('/', '\\');
-            }
-        }
+        static string GetSteamRoot() => GameHomeResolver.SteamRoot();
 
         public static IEnumerable<string> GetSteamProfileRoots(string game)
         {

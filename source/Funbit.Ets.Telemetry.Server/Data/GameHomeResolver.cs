@@ -5,7 +5,10 @@ using System.IO;
 using System.Linq;
 using System.Management;
 using System.Reflection;
+using System.Security.Principal;
 using System.Text;
+using System.Text.RegularExpressions;
+using Funbit.Ets.Telemetry.Server.Helpers;
 using Microsoft.Win32;
 
 namespace Funbit.Ets.Telemetry.Server.Data
@@ -14,13 +17,19 @@ namespace Funbit.Ets.Telemetry.Server.Data
     /// Resolves the folder a game passes as -homedir, which replaces Documents for its
     /// profiles, mods and logs. The running game's command line wins; without it, the
     /// Steam launch options of the active Steam user. Null means the game uses Documents.
+    /// A game run by another Windows user than this process keeps its files in that user's Documents.
     /// </summary>
     public static class GameHomeResolver
     {
         static readonly log4net.ILog Log = log4net.LogManager.GetLogger(
             MethodBase.GetCurrentMethod().DeclaringType);
 
+        const string ProfileList = @"SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList";
+        const string ShellFolders = @"Software\Microsoft\Windows\CurrentVersion\Explorer\";
+
         static readonly ConcurrentDictionary<string, string> HomeDirs = new ConcurrentDictionary<string, string>();
+
+        static volatile Tuple<string, string> _gameUser;
 
         public static string GetHomeDir(string game)
         {
@@ -28,18 +37,32 @@ namespace Funbit.Ets.Telemetry.Server.Data
             return dir.Length > 0 ? dir : null;
         }
 
+        public static string GetDocuments(string game) =>
+            GetHomeDir(game) ?? _gameUser?.Item2 ?? Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments);
+
         public static void ResolveFromRunningGame(string game)
         {
-            string commandLine;
+            string commandLine = null, sid = null;
+            bool elevated = IsElevated(game);
             try
             {
-                commandLine = ReadCommandLine(game);
+                ReadGameProcess(game, elevated, out commandLine, out sid);
             }
             catch (Exception ex)
             {
-                Log.Warn($"[{game}] Could not read the game command line", ex);
-                return;
+                Log.Warn($"[{game}] Could not read the game process", ex);
             }
+            try
+            {
+                _gameUser = elevated ? FindGameUser(game, sid) : null;
+            }
+            catch (Exception ex)
+            {
+                _gameUser = null;
+                Log.Warn($"[{game}] Could not find the game's Windows user", ex);
+            }
+            if (_gameUser != null)
+                Log.InfoFormat("[{0}] Game runs as another Windows user; their documents: {1}", game, _gameUser.Item2);
             if (commandLine == null)
             {
                 Log.InfoFormat("[{0}] Game command line not readable; home dir from Steam launch options: {1}",
@@ -51,20 +74,130 @@ namespace Funbit.Ets.Telemetry.Server.Data
             Log.InfoFormat("[{0}] Home dir from the game command line: {1}", game, dir ?? "none");
         }
 
-        static string ReadCommandLine(string game)
+        static bool IsElevated(string game)
         {
+            try
+            {
+                return Uac.IsProcessElevated();
+            }
+            catch (Exception ex)
+            {
+                Log.Warn($"[{game}] Could not read whether PC Telemetry runs elevated", ex);
+                return false;
+            }
+        }
+
+        static void ReadGameProcess(string game, bool readOwner, out string commandLine, out string sid)
+        {
+            commandLine = sid = null;
             string exe = game == "ats" ? "amtrucks.exe" : "eurotrucks2.exe";
             using (var searcher = new ManagementObjectSearcher(
-                       $"SELECT CommandLine FROM Win32_Process WHERE Name = '{exe}'"))
+                       $"SELECT Handle, CommandLine FROM Win32_Process WHERE Name = '{exe}'"))
             using (var processes = searcher.Get())
             {
-                foreach (ManagementBaseObject process in processes)
+                foreach (ManagementObject process in processes)
                 {
                     using (process)
-                        return process["CommandLine"] as string;
+                    {
+                        commandLine = process["CommandLine"] as string;
+                        sid = readOwner ? OwnerSid(process, game) : null;
+                        return;
+                    }
                 }
             }
-            return null;
+        }
+
+        public static string OwnerSid(ManagementObject process, string game)
+        {
+            try
+            {
+                using (var owner = process.InvokeMethod("GetOwnerSid", null, new InvokeMethodOptions(null, TimeSpan.FromSeconds(5))))
+                    return Convert.ToUInt32(owner["ReturnValue"]) == 0 ? owner["Sid"] as string : null;
+            }
+            catch (Exception ex)
+            {
+                Log.Warn($"[{game}] Could not read the game's Windows user", ex);
+                return null;
+            }
+        }
+
+        static Tuple<string, string> FindGameUser(string game, string sid)
+        {
+            string own;
+            using (var identity = WindowsIdentity.GetCurrent())
+                own = identity.User?.Value;
+            if (sid != null && sid == own)
+                return null;
+            string documents = sid == null ? null : DocumentsFor(sid, game);
+            if (documents != null && Directory.Exists(Path.Combine(documents, GameProfileScanner.GameFolder(game))))
+                return Tuple.Create(sid, documents);
+            var candidates = new[] { Tuple.Create(own, Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments)) }
+                .Concat(LocalUserSids().Where(s => s != own).Select(s => Tuple.Create(s, DocumentsFor(s, game))))
+                .Where(c => c.Item2 != null)
+                .ToList();
+            var newest = NewestGameLog(candidates.Select(c => c.Item2), game);
+            return candidates.FirstOrDefault(c => c.Item2 == newest && c.Item1 != own);
+        }
+
+        public static string NewestGameLog(IEnumerable<string> documents, string game) =>
+            documents
+                .Select(d => new { d, log = Path.Combine(d, GameProfileScanner.GameFolder(game), "game.log.txt") })
+                .Where(x => File.Exists(x.log))
+                .OrderByDescending(x => File.GetLastWriteTimeUtc(x.log))
+                .Select(x => x.d)
+                .FirstOrDefault();
+
+        static IEnumerable<string> LocalUserSids()
+        {
+            using (var key = Registry.LocalMachine.OpenSubKey(ProfileList))
+                return key?.GetSubKeyNames().Where(s => s.StartsWith("S-1-5-21-") || s.StartsWith("S-1-12-1-")).ToList()
+                       ?? new List<string>();
+        }
+
+        public static string DocumentsFor(string sid, string game)
+        {
+            try
+            {
+                string profile;
+                using (var key = Registry.LocalMachine.OpenSubKey(ProfileList + "\\" + sid))
+                    profile = key?.GetValue("ProfileImagePath") as string;
+                string personal;
+                using (var key = Registry.Users.OpenSubKey(sid + "\\" + ShellFolders + "User Shell Folders"))
+                {
+                    if (key == null)
+                        return null;
+                    personal = key.GetValue("Personal", null, RegistryValueOptions.DoNotExpandEnvironmentNames) as string;
+                }
+                if (personal != null && profile != null)
+                    personal = Regex.Replace(personal, "%USERPROFILE%", _ => profile, RegexOptions.IgnoreCase);
+                if (string.IsNullOrEmpty(personal) || personal.Contains("%"))
+                    using (var key = Registry.Users.OpenSubKey(sid + "\\" + ShellFolders + "Shell Folders"))
+                        personal = key?.GetValue("Personal") as string;
+                if (!string.IsNullOrEmpty(personal))
+                    return personal;
+                return string.IsNullOrEmpty(profile) ? null : Path.Combine(profile, "Documents");
+            }
+            catch (Exception ex)
+            {
+                Log.WarnFormat("[{0}] Could not read the documents folder of Windows user {1}: {2}", game, sid, ex.Message);
+                return null;
+            }
+        }
+
+        static RegistryKey OpenUserKey(string path)
+        {
+            string sid = _gameUser?.Item1;
+            try
+            {
+                var key = sid == null ? null : Registry.Users.OpenSubKey(sid + "\\" + path);
+                if (key != null)
+                    return key;
+            }
+            catch (Exception ex)
+            {
+                Log.WarnFormat("Could not read {0} of Windows user {1}: {2}", path, sid, ex.Message);
+            }
+            return Registry.CurrentUser.OpenSubKey(path);
         }
 
         static string FromSteamLaunchOptions(string game)
@@ -91,13 +224,16 @@ namespace Funbit.Ets.Telemetry.Server.Data
 
         internal static string SteamRoot()
         {
-            using (var key = Registry.CurrentUser.OpenSubKey(@"Software\Valve\Steam"))
-                return (key?.GetValue("SteamPath") as string)?.Replace('/', '\\');
+            using (var key = OpenUserKey(@"Software\Valve\Steam"))
+            {
+                var path = key?.GetValue("SteamPath") as string;
+                return string.IsNullOrEmpty(path) ? null : path.Replace('/', '\\');
+            }
         }
 
         internal static int ActiveSteamUser()
         {
-            using (var key = Registry.CurrentUser.OpenSubKey(@"Software\Valve\Steam\ActiveProcess"))
+            using (var key = OpenUserKey(@"Software\Valve\Steam\ActiveProcess"))
                 return key?.GetValue("ActiveUser") as int? ?? 0;
         }
 

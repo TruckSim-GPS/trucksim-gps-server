@@ -2,7 +2,9 @@ using System;
 using System.Collections.Concurrent;
 using System.IO;
 using System.Linq;
+using System.Management;
 using System.Reflection;
+using System.Security.Principal;
 using Funbit.Ets.Telemetry.Server.Data;
 using Newtonsoft.Json.Linq;
 
@@ -102,6 +104,61 @@ namespace PairingTests
                     homeDirs["ets2"] = homeBefore;
                 else
                     homeDirs.TryRemove("ets2", out _);
+                Directory.Delete(temp, true);
+            }
+        }
+
+        static void GameUserDocuments()
+        {
+            string own = WindowsIdentity.GetCurrent().User.Value;
+            string myDocuments = Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments);
+            Check(string.Equals(GameHomeResolver.DocumentsFor(own, "ets2"), myDocuments, StringComparison.OrdinalIgnoreCase),
+                "this user's documents from the registry match Windows' own answer");
+            string system = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "system32", "config", "systemprofile", "Documents");
+            Check(string.Equals(GameHomeResolver.DocumentsFor("S-1-5-18", "ets2"), system, StringComparison.OrdinalIgnoreCase),
+                "another user's documents expand that user's profile folder, not ours");
+            Check(GameHomeResolver.DocumentsFor("S-1-5-21-1-2-3-4242", "ets2") == null, "a user who is not signed in has no documents");
+
+            using (var searcher = new ManagementObjectSearcher($"SELECT Handle FROM Win32_Process WHERE ProcessId = {System.Diagnostics.Process.GetCurrentProcess().Id}"))
+            using (var processes = searcher.Get())
+                foreach (ManagementObject process in processes)
+                    using (process)
+                        Check(GameHomeResolver.OwnerSid(process, "ets2") == own, "a process's Windows user");
+
+            string temp = Path.Combine(Path.GetTempPath(), "tsgps-users-" + Guid.NewGuid().ToString("N"));
+            string older = Path.Combine(temp, "older"), newer = Path.Combine(temp, "newer"), empty = Path.Combine(temp, "empty");
+            var homeDirs = (ConcurrentDictionary<string, string>)typeof(GameHomeResolver).GetField("HomeDirs", BindingFlags.NonPublic | BindingFlags.Static).GetValue(null);
+            var gameUser = typeof(GameHomeResolver).GetField("_gameUser", BindingFlags.NonPublic | BindingFlags.Static);
+            homeDirs.TryGetValue("ets2", out var homeBefore);
+            var userBefore = gameUser.GetValue(null);
+            try
+            {
+                foreach (var dir in new[] { older, newer })
+                {
+                    Directory.CreateDirectory(Path.Combine(dir, "Euro Truck Simulator 2"));
+                    File.WriteAllText(Path.Combine(dir, "Euro Truck Simulator 2", "game.log.txt"), "");
+                }
+                Directory.CreateDirectory(Path.Combine(empty, "Euro Truck Simulator 2"));
+                File.SetLastWriteTimeUtc(Path.Combine(older, "Euro Truck Simulator 2", "game.log.txt"), DateTime.UtcNow.AddHours(-1));
+                Check(GameHomeResolver.NewestGameLog(new[] { empty, older, newer }, "ets2") == newer, "the documents whose game log was written last");
+                Check(GameHomeResolver.NewestGameLog(new[] { empty }, "ets2") == null, "no game log: none");
+
+                homeDirs["ets2"] = "";
+                gameUser.SetValue(null, Tuple.Create("S-1-5-21-1-2-3-4242", newer));
+                Check(GameProfileScanner.GetDocumentsRoot("ets2") == Path.Combine(newer, "Euro Truck Simulator 2"), "the game's user's documents replace ours");
+                homeDirs["ets2"] = older;
+                Check(GameProfileScanner.GetDocumentsRoot("ets2") == Path.Combine(older, "Euro Truck Simulator 2"), "-homedir still wins");
+                gameUser.SetValue(null, null);
+                homeDirs["ets2"] = "";
+                Check(GameProfileScanner.GetDocumentsRoot("ets2") == Path.Combine(myDocuments, "Euro Truck Simulator 2"), "no other user: our documents");
+            }
+            finally
+            {
+                gameUser.SetValue(null, userBefore);
+                if (homeBefore == null)
+                    homeDirs.TryRemove("ets2", out _);
+                else
+                    homeDirs["ets2"] = homeBefore;
                 Directory.Delete(temp, true);
             }
         }

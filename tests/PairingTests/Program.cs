@@ -54,6 +54,7 @@ namespace PairingTests
             Run("file lines json", FileLinesJson);
             Run("profile config", ProfileConfig);
             Run("profile folders", ProfileFolders);
+            Run("game user documents", GameUserDocuments);
             Run("save, config and log json", SaveJson);
             Run("truckersmp block", TruckersMpBlock);
             Run("steam persona", SteamPersonaPick);
