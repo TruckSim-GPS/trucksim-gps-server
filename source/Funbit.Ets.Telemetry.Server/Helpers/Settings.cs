@@ -38,6 +38,7 @@ namespace Funbit.Ets.Telemetry.Server.Helpers
         public static readonly string SettingsDirectory = Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), ApplicationName);
         static readonly string SettingsFileName = Path.Combine(SettingsDirectory, SettingsName);
+        static string _fileName = SettingsFileName;
 
         [JsonIgnore]
         public string FilePath { get; private set; }
@@ -91,8 +92,23 @@ namespace Funbit.Ets.Telemetry.Server.Helpers
             }
         }
 
-        static readonly Lazy<Settings> LazyInstance = new Lazy<Settings>(() => Load(SettingsFileName));
+        static readonly Lazy<Settings> LazyInstance = new Lazy<Settings>(() => Load(_fileName));
         public static Settings Instance => LazyInstance.Value;
+
+        public static void UseFile(string path) => _fileName = path;
+
+        public void ReloadSetupResults()
+        {
+            var disk = JsonConvert.DeserializeObject<Settings>(File.ReadAllText(FilePath, Encoding.UTF8));
+            lock (Sync)
+            {
+                Ets2GamePath = disk.Ets2GamePath;
+                AtsGamePath = disk.AtsGamePath;
+                FirewallSetupHadErrors = disk.FirewallSetupHadErrors;
+                UrlReservationSetupHadErrors = disk.UrlReservationSetupHadErrors;
+            }
+            Save();
+        }
     }
 
     public class LinkedDevice

@@ -34,6 +34,7 @@ namespace PairingTests
             Run("standby token freshness", StandbyTokenFreshness);
             Run("throughput meter", ThroughputMeter);
             Run("linked devices order", LinkedDevicesOrder);
+            Run("settings after an elevated setup", SettingsAfterElevatedSetup);
             Run("relay selection", () => RelaySelection().GetAwaiter().GetResult());
             Run("reconnect jitter", ReconnectJitter);
             Run("parking rules", ParkingRulesTable);
@@ -409,6 +410,32 @@ namespace PairingTests
             Check(meter.UpBytesPerSecond == 0 && meter.DownBytesPerSecond == 0, "idle tunnel decays to zero within the window");
             meter.Sample(2048L * 5 + 100, 512L * 5, t0.AddSeconds(12));
             Check(meter.UpBytesPerSecond == 20 && meter.DownBytesPerSecond == 0, "a second sample at the same tick keeps the window span");
+        }
+
+        static void SettingsAfterElevatedSetup()
+        {
+            string dir = Path.Combine(Path.GetTempPath(), "tsgps-settings-tests-" + Guid.NewGuid().ToString("N"));
+            string path = Path.Combine(dir, "Settings.json");
+            try
+            {
+                var server = Settings.Load(path);
+                var setup = Settings.Load(path);
+                server.LinkedDevices.Add(new LinkedDevice { DeviceId = "phone" });
+                setup.Ets2GamePath = @"D:\Games\Euro Truck Simulator 2";
+                setup.AtsGamePath = "N/A";
+                setup.FirewallSetupHadErrors = true;
+                setup.Save();
+                server.ReloadSetupResults();
+                Check(server.Ets2GamePath == setup.Ets2GamePath && server.AtsGamePath == "N/A" && server.FirewallSetupHadErrors,
+                    "the setup's game paths and errors reach the running process");
+                var disk = Settings.Load(path);
+                Check(disk.PcId == server.PcId && disk.LinkedDevices.Count == 1 && disk.Ets2GamePath == setup.Ets2GamePath,
+                    "the file keeps the running process's devices and the setup's paths");
+            }
+            finally
+            {
+                Directory.Delete(dir, true);
+            }
         }
 
         static void LinkedDevicesOrder()

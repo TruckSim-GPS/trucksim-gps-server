@@ -4,6 +4,7 @@ using System.Configuration;
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Reflection;
+using System.Runtime.InteropServices;
 using System.Windows.Forms;
 using Funbit.Ets.Telemetry.Server.Helpers;
 using Funbit.Ets.Telemetry.Server.Setup;
@@ -18,6 +19,10 @@ namespace Funbit.Ets.Telemetry.Server
         bool _setupFinished;
 
         readonly Dictionary<ISetup, StepIcon> _setupStatusImages = new Dictionary<ISetup, StepIcon>();
+        bool _ranElevated;
+
+        [DllImport("user32.dll")]
+        static extern bool IsWindowVisible(IntPtr hWnd);
 
         public SetupForm()
         {
@@ -74,15 +79,45 @@ namespace Funbit.Ets.Telemetry.Server
             {
                 try
                 {
-                    // we have to restart the setup with Administrator privileges
-                    // Pass -rerunsetup flag if this was triggered manually
-                    if (Program.ForceSetupMode)
-                        Uac.RestartElevated("-rerunsetup");
-                    else
+                    if (Program.UninstallMode)
+                    {
                         Uac.RestartElevated();
-                    DialogResult = DialogResult.Abort;
-                    // exit current process once elevated instance is launched
-                    Environment.Exit(0);
+                        DialogResult = DialogResult.Abort;
+                        Environment.Exit(0);
+                    }
+                    // Only the setup runs elevated; this process stays the server under the user's own account.
+                    bool ownerShown = Owner != null && IsWindowVisible(Owner.Handle);
+                    if (ownerShown)
+                        Owner.Hide();
+                    int exitCode;
+                    log4net.LogManager.Shutdown();
+                    try
+                    {
+                        exitCode = Uac.RunElevatedAndWait($"-setuponly \"{Helpers.Settings.Instance.FilePath}\"" +
+                                                          (Program.ForceSetupMode ? " -rerunsetup" : ""));
+                    }
+                    finally
+                    {
+                        log4net.Config.XmlConfigurator.Configure();
+                        if (ownerShown)
+                        {
+                            Owner.Show();
+                            Owner.Activate();
+                        }
+                    }
+                    Log.InfoFormat("Elevated setup exited with {0}", exitCode);
+                    try
+                    {
+                        Helpers.Settings.Instance.ReloadSetupResults();
+                    }
+                    catch (Exception ex)
+                    {
+                        Log.Error("Could not read the elevated setup's results", ex);
+                    }
+                    _ranElevated = true;
+                    var result = (DialogResult)exitCode;
+                    DialogResult = result == DialogResult.OK || result == DialogResult.Cancel ? result : DialogResult.Abort;
+                    return;
                 }
                 catch (Exception ex)
                 {
@@ -143,7 +178,7 @@ namespace Funbit.Ets.Telemetry.Server
 
         private void SetupForm_FormClosing(object sender, FormClosingEventArgs e)
         {
-            if (e.CloseReason != CloseReason.UserClosing || Program.UninstallMode)
+            if (!_ranElevated && (e.CloseReason != CloseReason.UserClosing || Program.UninstallMode))
                 DialogResult = DialogResult.Abort;
         }
 

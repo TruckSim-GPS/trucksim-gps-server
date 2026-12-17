@@ -445,6 +445,8 @@ namespace Funbit.Ets.Telemetry.Server
                 if (Program.UninstallMode || SetupManager.Steps.Any(s => s.Status != SetupStatus.Installed && s.Status != SetupStatus.Warning))
                 {
                     var result = new SetupForm().ShowDialog(this);
+                    if (Program.SetupOnly)
+                        Environment.Exit((int)result);
                     if (result == DialogResult.Abort)
                         Environment.Exit(0);
                 }
@@ -540,6 +542,8 @@ namespace Funbit.Ets.Telemetry.Server
             trayStartWithWindowsMenuItem.Checked = startWithWindows;
 
             Setup();
+            if (Program.SetupOnly)
+                Environment.Exit((int)DialogResult.OK);
             Start();
 
             if (Program.StartMinimized)

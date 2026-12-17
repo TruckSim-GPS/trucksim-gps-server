@@ -45,6 +45,7 @@ namespace Funbit.Ets.Telemetry.Server
         public static bool UninstallMode;
         public static bool ForceSetupMode;
         public static bool StartMinimized;
+        public static bool SetupOnly;
 
         /// <summary>
         /// The main entry point for the application.
@@ -85,6 +86,10 @@ namespace Funbit.Ets.Telemetry.Server
             UninstallMode = args.Length >= 1 && args.Any(a => a.Trim() == "-uninstall");
             ForceSetupMode = args.Length >= 1 && args.Any(a => a.Trim() == "-rerunsetup");
             StartMinimized = args.Length >= 1 && args.Any(a => a.Trim() == "-minimized");
+            int setupOnly = Array.IndexOf(args, "-setuponly");
+            SetupOnly = setupOnly >= 0;
+            if (SetupOnly)
+                Settings.UseFile(args[setupOnly + 1]);
 
             Application.Run(new MainForm());
         }

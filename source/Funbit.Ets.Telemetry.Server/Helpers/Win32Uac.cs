@@ -49,6 +49,24 @@ namespace Funbit.Ets.Telemetry.Server.Helpers
             Process.Start(startInfo);
         }
 
+        public static int RunElevatedAndWait(string args)
+        {
+            string processFileName = Process.GetCurrentProcess().MainModule.FileName;
+            var startInfo = new ProcessStartInfo
+            {
+                UseShellExecute = true,
+                WorkingDirectory = Path.GetDirectoryName(processFileName),
+                FileName = processFileName,
+                Verb = "runas",
+                Arguments = args
+            };
+            using (var process = Process.Start(startInfo))
+            {
+                process.WaitForExit();
+                return process.ExitCode;
+            }
+        }
+
         /// <summary>
         /// The function gets the elevation information of the current process. It 
         /// dictates whether the process is elevated or not. Token elevation is only 
