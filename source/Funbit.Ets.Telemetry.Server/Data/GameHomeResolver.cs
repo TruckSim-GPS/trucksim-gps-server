@@ -30,6 +30,7 @@ namespace Funbit.Ets.Telemetry.Server.Data
         static readonly ConcurrentDictionary<string, string> HomeDirs = new ConcurrentDictionary<string, string>();
 
         static volatile Tuple<string, string> _gameUser;
+        static volatile string _gameTemp;
 
         public static string GetHomeDir(string game)
         {
@@ -39,6 +40,8 @@ namespace Funbit.Ets.Telemetry.Server.Data
 
         public static string GetDocuments(string game) =>
             GetHomeDir(game) ?? _gameUser?.Item2 ?? Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments);
+
+        public static string GetTemp() => _gameUser == null ? Path.GetTempPath() : _gameTemp;
 
         public static void ResolveFromRunningGame(string game)
         {
@@ -61,8 +64,11 @@ namespace Funbit.Ets.Telemetry.Server.Data
                 _gameUser = null;
                 Log.Warn($"[{game}] Could not find the game's Windows user", ex);
             }
-            if (_gameUser != null)
-                Log.InfoFormat("[{0}] Game runs as another Windows user; their documents: {1}", game, _gameUser.Item2);
+            var user = _gameUser;
+            _gameTemp = user == null ? null : TempFor(user.Item1, game);
+            if (user != null)
+                Log.InfoFormat("[{0}] Game runs as another Windows user; their documents: {1}; their temp: {2}",
+                    game, user.Item2, _gameTemp ?? "unknown");
             if (commandLine == null)
             {
                 Log.InfoFormat("[{0}] Game command line not readable; home dir from Steam launch options: {1}",
@@ -180,6 +186,34 @@ namespace Funbit.Ets.Telemetry.Server.Data
             catch (Exception ex)
             {
                 Log.WarnFormat("[{0}] Could not read the documents folder of Windows user {1}: {2}", game, sid, ex.Message);
+                return null;
+            }
+        }
+
+        public static string TempFor(string sid, string game)
+        {
+            try
+            {
+                string profile;
+                using (var key = Registry.LocalMachine.OpenSubKey(ProfileList + "\\" + sid))
+                    profile = key?.GetValue("ProfileImagePath") as string;
+                if (string.IsNullOrEmpty(profile))
+                    return null;
+                string temp;
+                using (var key = Registry.Users.OpenSubKey(sid + "\\Environment"))
+                    temp = (key?.GetValue("TMP", null, RegistryValueOptions.DoNotExpandEnvironmentNames)
+                            ?? key?.GetValue("TEMP", null, RegistryValueOptions.DoNotExpandEnvironmentNames)) as string;
+                if (temp != null)
+                    using (var key = Registry.Users.OpenSubKey(sid + "\\Volatile Environment"))
+                        temp = Regex.Replace(temp, "%([^%]+)%", m =>
+                            m.Groups[1].Value.Equals("USERPROFILE", StringComparison.OrdinalIgnoreCase)
+                                ? profile
+                                : key?.GetValue(m.Groups[1].Value) as string ?? Environment.GetEnvironmentVariable(m.Groups[1].Value) ?? m.Value);
+                return string.IsNullOrEmpty(temp) || temp.Contains("%") ? Path.Combine(profile, "AppData", "Local", "Temp") : temp;
+            }
+            catch (Exception ex)
+            {
+                Log.WarnFormat("[{0}] Could not read the temp folder of Windows user {1}: {2}", game, sid, ex.Message);
                 return null;
             }
         }

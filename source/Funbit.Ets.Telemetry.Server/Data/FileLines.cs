@@ -84,7 +84,9 @@ namespace Funbit.Ets.Telemetry.Server.Data
             var root = Roots.FirstOrDefault(r => template.StartsWith(r, StringComparison.Ordinal));
             if (root == null || pid <= 0)
                 return null;
-            string folder = root == "{temp}" ? Path.GetTempPath() : GameProfileScanner.GetDocumentsRoot(game);
+            string folder = root == "{temp}" ? GameHomeResolver.GetTemp() : GameProfileScanner.GetDocumentsRoot(game);
+            if (folder == null)
+                return null;
             folder = Path.GetFullPath(folder).TrimEnd('\\') + "\\";
             string rest = template.Substring(root.Length).TrimStart('/', '\\').Replace(PidPlaceholder, pid.ToString(CultureInfo.InvariantCulture));
             string path = Path.GetFullPath(folder + rest);
@@ -305,7 +307,7 @@ namespace Funbit.Ets.Telemetry.Server.Data
             file.Matched += matched;
             if (lines.Count > 0)
                 file.LastLine = lines[lines.Count - 1];
-            if (!file.Summed && !unread)
+            if (!file.Summed && !unread && file.Read > 0)
             {
                 file.Summed = true;
                 string last = file.Matched == 0 && file.LastLine != null

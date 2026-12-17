@@ -118,6 +118,19 @@ namespace PairingTests
             Check(string.Equals(GameHomeResolver.DocumentsFor("S-1-5-18", "ets2"), system, StringComparison.OrdinalIgnoreCase),
                 "another user's documents expand that user's profile folder, not ours");
             Check(GameHomeResolver.DocumentsFor("S-1-5-21-1-2-3-4242", "ets2") == null, "a user who is not signed in has no documents");
+            string probe = Path.GetTempFileName();
+            try
+            {
+                Check(File.Exists(Path.Combine(GameHomeResolver.TempFor(own, "ets2"), Path.GetFileName(probe))),
+                    "this user's temp from the registry is Windows' own temp folder");
+            }
+            finally
+            {
+                File.Delete(probe);
+            }
+            Check(string.Equals(GameHomeResolver.TempFor("S-1-5-18", "ets2"), Path.Combine(Path.GetDirectoryName(system), "AppData", "Local", "Temp"), StringComparison.OrdinalIgnoreCase),
+                "another user's temp expands that user's profile folder, not ours");
+            Check(GameHomeResolver.TempFor("S-1-5-21-1-2-3-4242", "ets2") == null, "a user who is not signed in has no temp");
 
             using (var searcher = new ManagementObjectSearcher($"SELECT Handle FROM Win32_Process WHERE ProcessId = {System.Diagnostics.Process.GetCurrentProcess().Id}"))
             using (var processes = searcher.Get())
