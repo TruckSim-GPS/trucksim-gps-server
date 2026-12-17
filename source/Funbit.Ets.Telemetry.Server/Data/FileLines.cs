@@ -43,6 +43,13 @@ namespace Funbit.Ets.Telemetry.Server.Data
             public bool Exists;
             public bool Unread;
 
+            public string Logged;
+            public string Failure;
+            public int Read;
+            public int Matched;
+            public string LastLine;
+            public bool Summed;
+
             public string Path;
             public string Id;
             public long Offset;
@@ -179,18 +186,31 @@ namespace Funbit.Ets.Telemetry.Server.Data
             {
                 try
                 {
-                    Read(file.Value, game, pid);
+                    Read(file.Key, file.Value, game, pid);
                 }
                 catch (Exception ex)
                 {
                     lock (Lock)
                         file.Value.Unread = false;
                     Log.Debug($"[{game}] File {file.Key} read failed", ex);
+                    if (file.Value.Failure != ex.Message)
+                    {
+                        file.Value.Failure = ex.Message;
+                        Log.WarnFormat("[{0}] File {1} read failed: {2}", game, file.Key, ex.Message);
+                    }
                 }
             }
         }
 
-        static void Read(Watched file, string game, int pid)
+        static void Note(string name, Watched file, string game, string state)
+        {
+            if (file.Logged == state)
+                return;
+            file.Logged = state;
+            Log.InfoFormat("[{0}] File {1}: {2}", game, name, state);
+        }
+
+        static void Read(string name, Watched file, string game, int pid)
         {
             string template;
             List<KeyValuePair<string, Regex>> patterns;
@@ -211,6 +231,8 @@ namespace Funbit.Ets.Telemetry.Server.Data
                 if (file.Id != null)
                     lock (Lock)
                         Restart(file);
+                if (pid > 0)
+                    Note(name, file, game, path == null ? "no path for " + template : "not found at " + path);
                 Commit(file, false, false, new List<string>(), new HashSet<string>());
                 return;
             }
@@ -247,6 +269,7 @@ namespace Funbit.Ets.Telemetry.Server.Data
                         lines.Add(Encoding.UTF8.GetString(buffer, start, newline - start).TrimEnd('\r'));
                 }
             }
+            Note(name, file, game, "reading " + path);
 
             var matched = new List<string>();
             var slow = new HashSet<string>();
@@ -269,7 +292,29 @@ namespace Funbit.Ets.Telemetry.Server.Data
                     }
                 }
             }
+            if (slow.Count > 0)
+                Log.WarnFormat("[{0}] File {1}: {2} pattern(s) dropped, too slow", game, name, slow.Count);
+            Sum(name, file, game, patterns.Count, unread, lines, matched.Count);
             Commit(file, true, unread, matched, slow);
+        }
+
+        static void Sum(string name, Watched file, string game, int patterns, bool unread, List<string> lines, int matched)
+        {
+            bool none = file.Matched == 0;
+            file.Read += lines.Count;
+            file.Matched += matched;
+            if (lines.Count > 0)
+                file.LastLine = lines[lines.Count - 1];
+            if (!file.Summed && !unread)
+            {
+                file.Summed = true;
+                string last = file.Matched == 0 && file.LastLine != null
+                    ? "; last line: " + (file.LastLine.Length > 200 ? file.LastLine.Substring(0, 200) : file.LastLine)
+                    : "";
+                Log.InfoFormat("[{0}] File {1}: {2} lines, {3} match {4} pattern(s){5}", game, name, file.Read, file.Matched, patterns, last);
+            }
+            else if (file.Summed && none && file.Matched > 0)
+                Log.InfoFormat("[{0}] File {1}: first match after {2} lines", game, name, file.Read);
         }
 
         static void Commit(Watched file, bool exists, bool unread, List<string> matched, HashSet<string> slow)
@@ -299,6 +344,10 @@ namespace Funbit.Ets.Telemetry.Server.Data
             file.First = 0;
             file.Lines.Clear();
             file.Unread = true;
+            file.Read = 0;
+            file.Matched = 0;
+            file.LastLine = null;
+            file.Summed = false;
             file.Rewind();
         }
 
