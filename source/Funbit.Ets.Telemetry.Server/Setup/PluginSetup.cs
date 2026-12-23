@@ -375,8 +375,10 @@ namespace Funbit.Ets.Telemetry.Server.Setup
 
             static string GetDefaultSteamPath()
             {
-                var steamKey = Registry.CurrentUser.OpenSubKey(@"Software\Valve\Steam");
-                return steamKey?.GetValue("SteamPath") as string;
+                using (var user = Registry.CurrentUser.OpenSubKey(@"Software\Valve\Steam"))
+                using (var machineRoot = RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, RegistryView.Registry32))
+                using (var machine = machineRoot.OpenSubKey(@"SOFTWARE\Valve\Steam"))
+                    return user?.GetValue("SteamPath") as string ?? machine?.GetValue("InstallPath") as string;
             }
 
             static string GetPluginPath(string gamePath, bool x64)
