@@ -56,14 +56,14 @@ namespace PairingTests
 
         static void FileTemplates()
         {
-            foreach (var template in new[] { "{temp}/f.log", @"{temp}\a b\c_d-1.2.log", "{gameDocuments}/{gamePid}/x{gamePid}.LOG", "{temp}/.f.log" })
+            foreach (var template in new[] { "{temp}/f.log", @"{temp}\a b\c_d-1.2.log", "{gameDocuments}/{gamePid}/x{gamePid}.LOG", "{temp}/.f.log", "{temp}/f*.log", "{temp}/a*/f*-{gamePid}*.log" })
                 Check(FileLines.IsTemplate(template), "accepted: " + template);
             var refused = new[]
             {
                 "{temp}/../f.log", "{temp}/a/..", "{temp}/a/../b.log", "{temp}/a..b.log",
                 @"C:\f.log", "C:/f.log", "/f.log", @"\\host\share\f.log", "f.log", "",
                 "{home}/f.log", "{TEMP}/f.log", "{temp}/{user}/f.log", "{temp}/{gamePid", "{temp}/{gamepid}.log", "{temp}{temp}/f.log", " {temp}/f.log",
-                "{temp}/a:b.log", "{temp}/f.log:stream", "{temp}/f*.log", "{temp}/f?.log", "{temp}/%TEMP%/f.log", "{temp}/~f.log", "{temp}/$f.log",
+                "{temp}/a:b.log", "{temp}/f.log:stream", "{temp}/*.log", "{temp}/*/f.log", "{temp}/f*", "{temp}/a*/../f.log", "{temp}/f?.log", "{temp}/%TEMP%/f.log", "{temp}/~f.log", "{temp}/$f.log",
                 "{temp}/f\u00e9.log", "{temp}/f.log\n", "{temp}/f\".log", "{temp}/f<.log",
                 "{temp}//f.log", "{temp}/f/", @"{temp}\", "{temp}", "{temp}f.log",
                 "{localAppData}/f.log", "{temp}/f.txt", "{temp}/Settings.json", "{temp}/f.log.txt", "{temp}/f"
@@ -80,6 +80,56 @@ namespace PairingTests
             Check(FileLines.Resolve("{temp}/a.log", "ets2", 0) == null, "no game running: nothing");
             foreach (var escape in new[] { "{temp}/../f.log", "{temp}/a/../../f.log", "{gameDocuments}/../f.log", "{temp}/..", "{temp}/nul", "{temp}/a/nul" })
                 Check(FileLines.Resolve(escape, "ets2", 1) == null, "a path that leaves its root: nothing: " + escape);
+
+            string folderName = "tsgps-files-" + Guid.NewGuid().ToString("N");
+            string folder = Path.Combine(temp, folderName);
+            string newest = "{temp}/" + folderName + "/f-{gamePid}-*.log";
+            Check(FileLines.Resolve(newest, "ets2", 1) == null, "a * in a missing folder: nothing");
+            Check(FileLines.Resolve("{temp}/../f*.log", "ets2", 1) == null, "a * outside the root: nothing");
+            Directory.CreateDirectory(folder);
+            try
+            {
+                Check(FileLines.Resolve(newest, "ets2", 1) == null, "a * that nothing fits: nothing");
+                var created = DateTime.UtcNow;
+                foreach (var (name, minutes) in new[] { ("f-1-a.log", -2), ("f-1-b.log", -1), ("f-1-c.log", -3), ("f-2-d.log", 0), ("f-1-e.logs", 0), ("f-1-f.txt", 0) })
+                {
+                    File.WriteAllText(Path.Combine(folder, name), "x\n");
+                    File.SetCreationTimeUtc(Path.Combine(folder, name), created.AddMinutes(minutes));
+                }
+                Check(FileLines.Resolve(newest, "ets2", 1) == Path.Combine(folder, "f-1-b.log"), "a *: the newest log file that fits");
+
+                Directory.CreateDirectory(Path.Combine(folder, "b1"));
+                Directory.CreateDirectory(Path.Combine(folder, "b2"));
+                Directory.CreateDirectory(Path.Combine(folder, "c"));
+                foreach (var (name, minutes) in new[] { ("b1/f-1.log", -2), ("b2/g-1-x.log", -1), ("c/f-1.log", 0) })
+                {
+                    File.WriteAllText(Path.Combine(folder, name), "x\n");
+                    File.SetCreationTimeUtc(Path.Combine(folder, name), created.AddMinutes(minutes));
+                }
+                Check(FileLines.Resolve("{temp}/" + folderName + "/b*/f*{gamePid}*.log", "ets2", 1) == Path.Combine(folder, "b1", "f-1.log"), "a * in a folder name too");
+                Check(FileLines.Resolve("{temp}/tsgps-files-*/b2/g*{gamePid}*x.log", "ets2", 1) == Path.Combine(folder, "b2", "g-1-x.log"), "a folder under a *");
+
+                string entry = FileEntry("s", newest, "x");
+                void Poll()
+                {
+                    FileLines.Asked(FilesRequest(entry));
+                    FileLines.Poll("ets2", 1);
+                }
+                FileLines.Reset();
+                Poll();
+                var before = FileLines.LinesFor(FilesRequest(entry))["s"];
+                File.WriteAllText(Path.Combine(folder, "f-1-g.log"), "x new\n");
+                File.SetCreationTimeUtc(Path.Combine(folder, "f-1-g.log"), created.AddMinutes(1));
+                Poll();
+                var after = FileLines.LinesFor(FilesRequest(entry))["s"];
+                Check(before.Lines.SequenceEqual(new[] { "x" }) && after.Session != before.Session && after.Lines.SequenceEqual(new[] { "x new" }),
+                    "a newer file that fits: a new session from its start");
+                FileLines.Reset();
+            }
+            finally
+            {
+                Directory.Delete(folder, true);
+            }
         }
 
         static void FileLinesTail()
@@ -134,6 +184,21 @@ namespace PairingTests
                 Poll();
                 var back = Lines(Seen(moved));
                 Check(back.Session == moved.Session && back.Exists && back.Lines.Count == 3, "read again from its start");
+
+                File.Delete(path);
+                using (var stream = new FileStream(path, FileMode.CreateNew, FileAccess.ReadWrite, FileShare.ReadWrite))
+                {
+                    void Write(string text) { var bytes = Encoding.UTF8.GetBytes(text); stream.Write(bytes, 0, bytes.Length); stream.Flush(); }
+                    stream.SetLength(4096);
+                    Write("[b] one\n[b] tw");
+                    Poll();
+                    var reserved = Lines();
+                    Check(reserved.Lines.SequenceEqual(new[] { "[b] one" }) && !reserved.More, "a file with reserved space: what is written");
+                    Write("o\n");
+                    Poll();
+                    Check(Lines(Seen(reserved)).Lines.SequenceEqual(new[] { "[b] two" }), "then what is written into that space");
+                }
+                back = Lines();
 
                 File.WriteAllText(path, "[b] new\n");
                 Poll();

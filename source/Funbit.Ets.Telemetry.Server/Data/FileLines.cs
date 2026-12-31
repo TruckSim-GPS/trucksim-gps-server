@@ -27,7 +27,8 @@ namespace Funbit.Ets.Telemetry.Server.Data
         static readonly string[] Roots = { "{temp}", "{gameDocuments}" };
         // Only log files: any other text file under a root stays out of reach.
         const string Extension = ".log";
-        static readonly Regex SegmentRegex = new Regex(@"^(?:[A-Za-z0-9._ -]|\{gamePid\})+\z", RegexOptions.Compiled);
+        // A * after the first character of a folder or file name stands for any text: the newest file that fits is read.
+        static readonly Regex SegmentRegex = new Regex(@"^(?:[A-Za-z0-9._ -]|\{gamePid\})(?:[A-Za-z0-9._ *-]|\{gamePid\})*\z", RegexOptions.Compiled);
         static readonly TimeSpan MatchTimeout = TimeSpan.FromMilliseconds(20);
         static readonly TimeSpan AskLasts = TimeSpan.FromSeconds(10);
 
@@ -89,8 +90,22 @@ namespace Funbit.Ets.Telemetry.Server.Data
                 return null;
             folder = Path.GetFullPath(folder).TrimEnd('\\') + "\\";
             string rest = template.Substring(root.Length).TrimStart('/', '\\').Replace(PidPlaceholder, pid.ToString(CultureInfo.InvariantCulture));
+            if (rest.Contains("*"))
+                return Newest(folder, rest.Split('/', '\\'));
             string path = Path.GetFullPath(folder + rest);
             return path.StartsWith(folder, StringComparison.OrdinalIgnoreCase) && path.EndsWith(Extension, StringComparison.OrdinalIgnoreCase) ? path : null;
+        }
+
+        static string Newest(string root, string[] segments)
+        {
+            IEnumerable<DirectoryInfo> folders = new[] { new DirectoryInfo(root) };
+            foreach (var segment in segments.Take(segments.Length - 1))
+                folders = folders.Where(f => f.Exists).SelectMany(f => segment.Contains("*")
+                    ? f.EnumerateDirectories(segment)
+                    : new[] { new DirectoryInfo(Path.Combine(f.FullName, segment)) });
+            return folders.Where(f => f.Exists).SelectMany(f => f.EnumerateFiles(segments.Last()))
+                .Where(f => f.FullName.StartsWith(root, StringComparison.OrdinalIgnoreCase) && f.Name.EndsWith(Extension, StringComparison.OrdinalIgnoreCase))
+                .OrderByDescending(f => f.CreationTimeUtc).FirstOrDefault()?.FullName;
         }
 
         public static void Asked(AppRequest request)
@@ -256,8 +271,12 @@ namespace Funbit.Ets.Telemetry.Server.Data
                 int length = file.Remainder.Length, n;
                 while (length < buffer.Length && (n = stream.Read(buffer, length, buffer.Length - length)) > 0)
                     length += n;
+                int read = length;
+                // Zeros at the end: space the writer reserved and has not filled yet.
+                while (length > file.Remainder.Length && buffer[length - 1] == 0)
+                    length--;
                 file.Offset += length - file.Remainder.Length;
-                unread = stream.Length > file.Offset;
+                unread = length == read && stream.Length > file.Offset;
                 Array.Resize(ref buffer, length);
 
                 int end = Array.LastIndexOf(buffer, (byte)'\n') + 1;
